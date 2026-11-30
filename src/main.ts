@@ -125,10 +125,13 @@ const BTN_H = 56;
 const BTN_Y = H - SAFE_BOTTOM - BTN_H - 14;
 const INFO_Y = BTN_Y - 12 - INFO_H;
 const BOARD_TOP = SAFE_TOP + TOP_H + 12;
-const BOARD_AVAIL = INFO_Y - 12 - BOARD_TOP - BOARD_PAD * 2 - LEGEND_H;
-const CELL = Math.floor(Math.min((W - PAD * 2 - BOARD_PAD * 2) / COLS, BOARD_AVAIL / ROWS));
+const BOARD_FREE = INFO_Y - 12 - BOARD_TOP - BOARD_PAD * 2 - LEGEND_H;
+const CELL = Math.floor(Math.min((W - PAD * 2 - BOARD_PAD * 2) / COLS, BOARD_FREE / ROWS));
+const BOARD_SPARE = Math.max(0, BOARD_FREE - CELL * ROWS);
+/** 棋盘排完还有余地时，主角从对白卡后面探出头肩 */
+const BUST_ROOM = BOARD_SPARE >= 64 ? Math.min(96, BOARD_SPARE) : 0;
 const BOARD_X = Math.floor((W - CELL * COLS) / 2);
-const BOARD_Y = Math.floor(BOARD_TOP + BOARD_PAD + Math.max(0, BOARD_AVAIL - CELL * ROWS) * 0.4);
+const BOARD_Y = Math.floor(BOARD_TOP + BOARD_PAD + (BOARD_SPARE - BUST_ROOM) * 0.5);
 
 function cellCenter(i: number) {
   return { x: BOARD_X + (i % COLS) * CELL + CELL / 2, y: BOARD_Y + Math.floor(i / COLS) * CELL + CELL / 2 };
@@ -271,14 +274,33 @@ function shadowText(s: string, x: number, y: number, size: number, color: string
   text(s, x, y, size, color, align, bold, font);
   ctx.restore();
 }
-function wrap(s: string, x: number, y: number, maxW: number, size: number, color: string, lineH: number, maxLines: number, align: Align = 'left') {
+/** 避头尾：这些标点不放在行首 / 行尾 */
+const NO_START = '，。！？、；：）」』》…—,.!?;:)';
+const NO_END = '（「『《(';
+function splitLines(s: string, maxW: number, size: number) {
   ctx.font = size + 'px ' + FONT;
   const lines: string[] = [];
   let line = '';
   for (const ch of Array.from(s)) {
-    if (ctx.measureText(line + ch).width > maxW && line) { lines.push(line); line = ch; } else line += ch;
+    if (ctx.measureText(line + ch).width > maxW && line && NO_START.indexOf(ch) < 0) {
+      // 行尾不留「（『这类开头符号，挪到下一行
+      const last = line[line.length - 1];
+      if (NO_END.indexOf(last) >= 0 && line.length > 1) { lines.push(line.slice(0, -1)); line = last + ch; } else { lines.push(line); line = ch; }
+    } else line += ch;
   }
   if (line) lines.push(line);
+  // 末行只剩一两个字时，从上一行挪一个字下来，避免孤字
+  const n = lines.length;
+  if (n >= 2 && Array.from(lines[n - 1]).length <= 2) {
+    const prev = Array.from(lines[n - 2]);
+    let take = 1;
+    while (take < prev.length - 1 && NO_START.indexOf(prev[prev.length - take]) >= 0) take++;
+    if (prev.length - take >= 4) { lines[n - 2] = prev.slice(0, -take).join(''); lines[n - 1] = prev.slice(-take).join('') + lines[n - 1]; }
+  }
+  return lines;
+}
+function wrap(s: string, x: number, y: number, maxW: number, size: number, color: string, lineH: number, maxLines: number, align: Align = 'left') {
+  const lines = splitLines(s, maxW, size);
   if (lines.length > maxLines) {
     lines.length = maxLines;
     lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
@@ -530,18 +552,28 @@ function drawHUD() {
   text(tag, rx, ry + R + 4.5, 11, '#fff', 'center', true);
   drawDays();
 }
-/** 七日胶囊：过去的淡青、今天墨色、未来白色 */
+/** 七日条：一整条奶白底，今天是墨色胶囊，过去淡青，第七天带一个朱砂点（交粮日） */
 function drawDays() {
-  const y = SAFE_TOP + HERO_H + 8, gap = 6;
-  const w = (W - PAD * 2 - 36 - gap * 7) / 7;
+  const y = SAFE_TOP + HERO_H + 8;
+  const bx = PAD, bw = W - PAD * 2 - 38;
+  panel(bx, y, bw, DAYS_H, { r: DAYS_H / 2, fill: 'rgba(255,250,240,0.97)' });
+  const inset = 3, w = (bw - inset * 2) / 7;
   const day = Math.min(game.day, DAYS_PER_WEEK);
   ['一', '二', '三', '四', '五', '六', '七'].forEach((s, k) => {
-    const d = k + 1, x = PAD + k * (w + gap);
-    rr(x, y, w, DAYS_H, DAYS_H / 2);
-    ctx.fillStyle = d < day ? J.mist : d === day ? J.ink : 'rgba(255,255,255,0.82)'; ctx.fill();
-    text(s, x + w / 2, y + DAYS_H / 2 + 0.5, 12, d < day ? J.jade2 : d === day ? '#fff' : '#8b9792', 'center', true);
+    const d = k + 1, x = bx + inset + k * w, cy = y + DAYS_H / 2 + 0.5;
+    if (d === day) {
+      rr(x + 1, y + inset, w - 2, DAYS_H - inset * 2, (DAYS_H - inset * 2) / 2); ctx.fillStyle = J.ink; ctx.fill();
+      text('周' + s, x + w / 2, cy, 12, '#fff', 'center', true);
+    } else if (d < day) {
+      text('✓', x + w / 2, cy, 12, J.jade, 'center', true);
+    } else {
+      text(s, x + w / 2, cy, 12, '#9aa49f', 'center', true);
+    }
+    if (d === DAYS_PER_WEEK && d !== day) {
+      ctx.beginPath(); ctx.arc(x + w / 2 + 9, y + 7, 2.6, 0, Math.PI * 2); ctx.fillStyle = J.red; ctx.fill();
+    }
   });
-  muteButton(W - PAD - 14, y + DAYS_H / 2);
+  muteButton(W - PAD - 15, y + DAYS_H / 2);
 }
 
 function drawBoard() {
@@ -578,7 +610,11 @@ function drawBoard() {
     if (wild) {
       rr(x + g, y + g, tw, tf, r); ctx.fillStyle = '#efe8d6'; ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = '#e2d8c0'; ctx.stroke();
-      if (!cell.c) text('+', x + CELL / 2, y + g + tf / 2, 20, '#cdbf9f', 'center');
+      if (!cell.c) {
+        const cx = x + CELL / 2, cy = y + g + tf / 2;
+        ctx.beginPath(); ctx.moveTo(cx, cy - 5); ctx.lineTo(cx + 5, cy); ctx.lineTo(cx, cy + 5); ctx.lineTo(cx - 5, cy); ctx.closePath();
+        ctx.lineWidth = 1.2; ctx.strokeStyle = '#d6cbb0'; ctx.stroke();
+      }
     } else {
       rr(x + g, y + g + 3, tw, tf, r); ctx.fillStyle = 'rgba(31,43,39,0.18)'; ctx.fill();
       ctx.save(); rr(x + g, y + g, tw, tf, r); ctx.clip();
@@ -593,18 +629,26 @@ function drawBoard() {
     if (cell.c && !hops[cell.c.id]) {
       rr(x + g + 1.5, y + g + 1.5, tw - 3, tf - 3, r - 1.5); ctx.lineWidth = 3; ctx.strokeStyle = famCol; ctx.stroke();
     }
-    if (sel && game.canPlace(sel, cell, true)) {
-      const repl = sel.kind === 'creature' && !!cell.c;
-      ctx.save();
-      ctx.shadowColor = 'rgba(184,67,47,' + pulse * 0.8 + ')'; ctx.shadowBlur = 10;
-      rr(x + g + 1, y + g + 1, CELL - g * 2 - 2, CELL - g * 2 - 2, r);
-      ctx.lineWidth = repl ? 1.5 : 2.5;
-      ctx.strokeStyle = repl ? 'rgba(184,67,47,' + (0.35 + pulse * 0.4) + ')' : 'rgba(255,250,236,' + (0.6 + pulse * 0.4) + ')';
-      if (repl) ctx.setLineDash([4, 3]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-
+    if (sel) {
+      if (game.canPlace(sel, cell, true)) {
+        // 能放的格子：青玉描边 + 呼吸光
+        const repl = sel.kind === 'creature' && !!cell.c;
+        ctx.save();
+        ctx.shadowColor = repl ? 'rgba(194,65,42,' + pulse * 0.7 + ')' : 'rgba(47,125,107,' + (0.4 + pulse * 0.5) + ')'; ctx.shadowBlur = 12;
+        rr(x + g + 1.5, y + g + 1.5, tw - 3, tf - 3, r - 1);
+        ctx.lineWidth = repl ? 2 : 3.5;
+        ctx.strokeStyle = repl ? 'rgba(194,65,42,' + (0.45 + pulse * 0.4) + ')' : 'rgba(47,125,107,' + (0.65 + pulse * 0.35) + ')';
+        if (repl) ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        if (!cell.c) {
+          rr(x + g, y + g, tw, tf, r); ctx.fillStyle = 'rgba(47,125,107,' + (0.1 + pulse * 0.1) + ')'; ctx.fill();
+        }
+      } else {
+        // 放不了的格子淡下去，让能放的跳出来
+        rr(x + g, y + g, tw, tf, r); ctx.fillStyle = 'rgba(255,250,240,0.55)'; ctx.fill();
+      }
     }
     if (cell.c) {
       // 换位置：先停在原处（等夜里的收入数字飘完），再跳到新格子
@@ -665,20 +709,37 @@ let moving: (() => void)[] = [];
 /** 新放下的动物弹一下：0→1 时略微超出再回落 */
 function popScale(t: number) { const c = 1.7; const u = t - 1; return Math.max(0.05, 1 + (c + 1) * u * u * u + c * u * u); }
 
-/** 主角头像 + 对话框，显示提示 */
-/** 主角头像 + 对白卡 */
+/** 主角 + 对白卡。有余地时主角站在卡片后面探出头肩（像视觉小说），没有就用方头像 */
 function drawInfo() {
   const x = PAD, y = INFO_Y, w = W - PAD * 2, h = INFO_H;
+  const big = img('heroine');
+  const bust = BUST_ROOM > 0 && !!big;
+  if (bust) {
+    const iw = big.width, ih = big.height;
+    const show = BUST_ROOM + 10;                 // 卡片上沿以上露出的高度
+    const s = show / (ih * 0.3);                 // 露到胸口
+    const dw = iw * s, dh = ih * s;
+    const dx = x + 84 - dw * 0.51;               // 脸对准卡片左侧
+    const dy = y - show + Math.sin(clock * 1.4) * 1.2;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, y + 12); ctx.clip();
+    ctx.drawImage(big, dx, dy, dw, dh);
+    ctx.restore();
+  }
   panel(x, y, w, h, { r: 20, fill: '#ffffff' });
-  const hero = img('avatar_heroine');
-  const a = h - 16;
-  ctx.save(); rr(x + 8, y + 8, a, a, 14); ctx.clip();
-  if (hero) ctx.drawImage(hero, x + 8, y + 8, a, a); else { ctx.fillStyle = J.mist; ctx.fillRect(x + 8, y + 8, a, a); text('🌸', x + 8 + a / 2, y + h / 2, 24, '#000', 'center'); }
-  ctx.restore();
-  const tx = x + a + 20, tw = w - a - 32;
-  ctx.font = '14px ' + FONT;
-  const lines = ctx.measureText(game.info).width > tw ? 2 : 1;
-  wrap(game.info, tx, y + h / 2 - (lines - 1) * 10, tw, 14, J.ink, 20, 2);
+  let tx: number;
+  if (bust) tx = x + 18;
+  else {
+    const hero = img('avatar_heroine');
+    const a = h - 16;
+    ctx.save(); rr(x + 8, y + 8, a, a, 14); ctx.clip();
+    if (hero) ctx.drawImage(hero, x + 8, y + 8, a, a); else { ctx.fillStyle = J.mist; ctx.fillRect(x + 8, y + 8, a, a); text('🌸', x + 8 + a / 2, y + h / 2, 24, '#000', 'center'); }
+    ctx.restore();
+    tx = x + a + 20;
+  }
+  const tw = x + w - 16 - tx;
+  const n = Math.min(2, splitLines(game.info, tw, 15).length);
+  wrap(game.info, tx, y + h / 2 - (n - 1) * 10.5 + 0.5, tw, 15, J.ink, 21, 2);
 }
 /** 底部一排：左边小胶囊（换卡 / 看卡 / 候选池），右边深色大胶囊「结束今天」 */
 function drawBottomBar() {
@@ -696,9 +757,9 @@ function drawBottomBar() {
     if (!pool.length) text('候选池 空', PAD + lw / 2, cy, 13, '#8b9792', 'center', true);
     else {
       text('候选', PAD + 14, cy, 12, J.inkSoft, 'left', true);
-      const show = Math.min(pool.length, 2);
+      const show = pool.length > 2 ? 1 : pool.length;
       for (let k = 0; k < show; k++) icon(pool[k].type, CREATURES[pool[k].type].icon, PAD + 56 + k * 26, cy, 18, 28);
-      if (pool.length > show) text('+' + (pool.length - show), PAD + lw - 12, cy, 11, J.red, 'right', true);
+      if (pool.length > show) text('+' + (pool.length - show), PAD + lw - 14, cy, 12, J.red, 'right', true);
     }
     hit(PAD, y, lw, h, () => {
       game.info = pool.length ? '候选池（' + pool.length + '/' + POOL_MAX + '）：' + pool.map((c) => CREATURES[c.type].name).join('、') + '。明早会和场上动物一起随机上场。'
@@ -727,18 +788,21 @@ function cardMetal(card: Card): Metal {
 }
 function cardTint(card: Card): string {
   if (card.kind === 'creature') { const f = CREATURES[card.type].fam; return f ? FAMILIES[f].color : '#c8b48a'; }
-  return card.kind === 'terrain' ? '#7cc9ab' : '#e0a95a';
+  return card.kind === 'terrain' ? '#3f9a80' : '#c98a2e';
 }
 function easeOutBack(t: number) { const c = 1.4; const u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; }
 function drawCardModal() {
   const n = game.choices.length;
   const since = clock - modalAt;
-  dim(0.62 * Math.min(1, since / 0.2));
+  dim(0.8 * Math.min(1, since / 0.2));
   hit(0, 0, W, BTN_Y - 4, () => { cardModal = false; }, '收起');
   const gap = 8;
   const cw = Math.floor((W - PAD * 2 - gap * (n - 1)) / n);
-  const ch = Math.min(H * 0.52, 380);
-  const cy = Math.max(SAFE_TOP + 70, (H - ch) / 2 - 30);
+  const artH = Math.round((cw - 16) * 1.08);
+  const need = Math.max(...game.choices.map((c) => splitLines(cardInfo(c).desc, cw - 18, 13).length));
+  const ch = Math.min(H * 0.5, Math.max(250, 42 + artH + 52 + need * 19 + 14));
+  const groupH = 50 + ch + 16 + 48 + 34;
+  const cy = SAFE_TOP + Math.max(8, (BTN_Y - SAFE_TOP - groupH) * 0.6) + 50;
   const tt = Math.min(1, since / 0.3);
   ctx.save(); ctx.globalAlpha = tt;
   ribbon(W / 2, cy - 50 + (1 - tt) * -10, 168, 36, game.picksLeft > 1 ? '还能选 ' + game.picksLeft + ' 张' : '选一张卡', 19);
@@ -758,7 +822,7 @@ function drawCardModal() {
   ctx.save(); ctx.globalAlpha = bt;
   button('🔄 刷新 🌾' + game.rerollCost, PAD, by, bw, 48, () => game.reroll(), 'violet', game.canReroll(), 15);
   button('跳过', PAD + bw + 12, by, bw, 48, () => { game.skipCards(); }, 'ghost', true, 15);
-  text('动物会自动上场；地形和道具选好后再点格子', W / 2, by + 68, 12, C.lacq, 'center');
+  if (by + 82 < INFO_Y) text('动物会自动上场；地形和道具选好后再点格子', W / 2, by + 70, 12.5, 'rgba(255,255,255,0.82)', 'center');
   ctx.restore();
 }
 /** 一张卡：金属卡框 + 漆色名牌 + 家族色画框 + 象牙说明区 */
@@ -780,7 +844,7 @@ function drawCard(card: Card, x: number, y: number, cw: number, ch: number) {
   ctx.restore();
   text(info.name, x + cw / 2, y + 18, 15, '#fff', 'center', true, SERIF);
   // 画面
-  const ax = x + 8, ay = y + 42, aw = cw - 16, ah = Math.min(ch * 0.36, cw * 1.0);
+  const ax = x + 8, ay = y + 42, aw = cw - 16, ah = Math.min(Math.round(aw * 1.08), ch * 0.42);
   rr(ax, ay, aw, ah, 12);
   const rg = ctx.createRadialGradient(ax + aw / 2, ay + ah * 0.55, 4, ax + aw / 2, ay + ah * 0.55, aw * 0.8);
   rg.addColorStop(0, '#ffffff'); rg.addColorStop(1, tint + '40');
@@ -815,30 +879,28 @@ function drawCard(card: Card, x: number, y: number, cw: number, ch: number) {
 }
 /** 把说明里的数字和关键词标成金色 */
 function richWrap(s: string, cx: number, y: number, maxW: number, size: number, lineH: number, maxLines: number) {
-  ctx.font = size + 'px ' + FONT;
-  const lines: string[] = [];
-  let line = '';
-  for (const ch of Array.from(s)) {
-    if (ctx.measureText(line + ch).width > maxW && line) { lines.push(line); line = ch; } else line += ch;
-  }
-  if (line) lines.push(line);
+  const lines = splitLines(s, maxW, size);
   if (lines.length > maxLines) { lines.length = maxLines; lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…'; }
   const key = /[+＋-]?\d+%?|永久|水塘|草地|花田|森林|岩洞|吃掉|守护/g;
+  // 多行时整块居中、行内左对齐，读起来不歪
+  ctx.font = size + 'px ' + FONT;
+  const blockW = Math.max(...lines.map((l) => ctx.measureText(l).width));
   lines.forEach((l, k) => {
+    ctx.font = size + 'px ' + FONT;
     const w = ctx.measureText(l).width;
-    let x = cx - w / 2;
+    let x = lines.length > 1 ? cx - blockW / 2 : cx - w / 2;
     const yy = y + k * lineH;
     let last = 0;
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     l.replace(key, (m, idx: number) => {
       const before = l.slice(last, idx);
-      ctx.font = size + 'px ' + FONT; ctx.fillStyle = C.cream; ctx.fillText(before, x, yy); x += ctx.measureText(before).width;
+      ctx.font = size + 'px ' + FONT; ctx.fillStyle = J.ink; ctx.fillText(before, x, yy); x += ctx.measureText(before).width;
       ctx.font = 'bold ' + size + 'px ' + FONT; ctx.fillStyle = /\d/.test(m) ? C.crimson : C.jade; ctx.fillText(m, x, yy); x += ctx.measureText(m).width;
       last = idx + m.length;
       return m;
     });
     const rest = l.slice(last);
-    ctx.font = size + 'px ' + FONT; ctx.fillStyle = C.cream; ctx.fillText(rest, x, yy);
+    ctx.font = size + 'px ' + FONT; ctx.fillStyle = J.ink; ctx.fillText(rest, x, yy);
   });
 }
 function pickCard(k: number) {
@@ -854,14 +916,14 @@ function pickCard(k: number) {
 function dim(alpha = 0.5) {
   const a = Math.min(0.85, alpha * 0.95);
   const g = ctx.createRadialGradient(W / 2, H * 0.45, W * 0.2, W / 2, H * 0.45, H * 0.75);
-  g.addColorStop(0, 'rgba(48,32,22,' + a * 0.85 + ')'); g.addColorStop(1, 'rgba(22,12,8,' + Math.min(0.92, a * 1.2) + ')');
+  g.addColorStop(0, 'rgba(14,32,27,' + a * 0.9 + ')'); g.addColorStop(1, 'rgba(6,16,13,' + Math.min(0.94, a * 1.22) + ')');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 }
 
 /** 收军粮：诸侯立绘 + 视觉小说式对话框 */
 function drawRent() {
-  dim(0.72);
+  dim(0.86);
   const lord = game.lord;
   const rent = game.rentOf();
   const ok = game.coins >= rent;
@@ -869,7 +931,7 @@ function drawRent() {
   const boxY = H - SAFE_BOTTOM - boxH - 14;
   // 背后的光
   const lg = ctx.createRadialGradient(W / 2, boxY - 120, 10, W / 2, boxY - 120, W * 0.8);
-  lg.addColorStop(0, 'rgba(192,58,76,0.45)'); lg.addColorStop(1, 'rgba(192,58,76,0)');
+  lg.addColorStop(0, 'rgba(194,65,42,0.32)'); lg.addColorStop(1, 'rgba(194,65,42,0)');
   ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H);
   const portrait = img(lord.art);
   const ph = Math.min(H * 0.66, boxY - SAFE_TOP + 40);
@@ -890,7 +952,7 @@ function drawRent() {
   lacquer(W - PAD - 20 - pw, by, pw, 50, 10);
   text('你的粮草', W - PAD - 20 - pw / 2, by + 14, 11, C.lacqMuted, 'center');
   metalText(String(game.coins), W - PAD - 20 - pw / 2, by + 34, 21, 'center', FONT, ok ? 'jade' : 'red');
-  metalText(ok ? '≥' : '<', W / 2, by + 25, 22, 'center', FONT, ok ? 'jade' : 'red');
+  text(ok ? '≥' : '<', W / 2, by + 25, 24, ok ? J.jade : J.red, 'center', true);
   button(ok ? '交出军粮' : '交不起……', PAD + 20, boxY + boxH - 66, W - PAD * 2 - 40, 50, () => game.payRent(), ok ? 'gold' : 'ghost', true, 18);
 }
 
@@ -899,14 +961,20 @@ let relicAt = -1;
 function drawRelic() {
   drawBackground(0.55);
   dim(0.25);
-  const top = SAFE_TOP + 4;
-  ribbon(W / 2, top + 2, 168, 38, '招募伙伴', 21);
-  shadowText(game.lord.name + '满意地走了，有人想加入你的牧场', W / 2, top + 58, 13, C.cream, 'center');
   const gap = 8;
   const cw = Math.floor((W - PAD * 2 - gap * 2) / 3);
-  const avail = H - top - 120 - SAFE_BOTTOM;
-  const ch = Math.min(avail, 500);
-  const cy = top + 72 + Math.max(0, (avail - ch) / 2);
+  const room = H - SAFE_TOP - SAFE_BOTTOM - 20;
+  const ch = Math.min(room - 130, 520);
+  const top = SAFE_TOP + 4 + Math.max(0, (room - ch - 130) * 0.42);
+  ribbon(W / 2, top + 2, 168, 38, '招募伙伴', 21);
+  {
+    const sub = game.lord.name + '满意地走了，有人想加入你的牧场';
+    ctx.font = '13px ' + FONT;
+    const sw = ctx.measureText(sub).width + 28;
+    rr(W / 2 - sw / 2, top + 48, sw, 26, 13); ctx.fillStyle = 'rgba(255,250,240,0.9)'; ctx.fill();
+    text(sub, W / 2, top + 61.5, 13, J.inkSoft, 'center');
+  }
+  const cy = top + 88;
   game.relicChoices.forEach((k, idx) => {
     const r = RELICS[k];
     const x = PAD + idx * (cw + gap);
@@ -915,7 +983,7 @@ function drawRelic() {
     if (t <= 0) return;
     ctx.save(); ctx.globalAlpha = Math.min(1, t * 2); ctx.translate(0, (1 - easeOutBack(t)) * 80);
     panel(x, cy, cw, ch, { r: 18, glow: 'rgba(47,125,107,' + (0.3 + 0.15 * Math.sin(clock * 2 + idx)) + ')' });
-    const ph = ch - 118;
+    const ph = ch - 128;
     ctx.save(); rr(x + 4, cy + 4, cw - 8, ph, 14); ctx.clip();
     const bg = ctx.createLinearGradient(0, cy, 0, cy + ph);
     bg.addColorStop(0, '#dcebe4'); bg.addColorStop(0.7, '#eef3ec'); bg.addColorStop(1, '#fffaf0');
@@ -929,12 +997,12 @@ function drawRelic() {
     ctx.restore();
     rr(x + 10, cy + ph - 12, cw - 20, 30, 15); ctx.fillStyle = J.jade; ctx.fill();
     text(r.name, x + cw / 2, cy + ph + 3.5, 16, '#fff', 'center', true, SERIF);
-    text('「' + r.title + '」', x + cw / 2, cy + ph + 31, 11, J.jade2, 'center', true, SERIF);
-    wrap(r.desc, x + cw / 2, cy + ph + 52, cw - 16, 11, C.cream, 15, 4, 'center');
+    text('「' + r.title + '」', x + cw / 2, cy + ph + 32, 12, J.jade2, 'center', true, SERIF);
+    wrap(r.desc, x + cw / 2, cy + ph + 54, cw - 14, 12, J.ink, 17, 4, 'center');
     ctx.restore();
     hit(x, cy, cw, ch, () => game.chooseRelic(k));
   });
-  shadowText('点卡片招募', W / 2, cy + ch + 24, 13, C.gold, 'center', true, SERIF);
+  shadowText('点一张卡，她就加入你的牧场', W / 2, cy + ch + 24, 13, J.jade2, 'center', true);
 }
 
 function drawEnd(win: boolean) {
@@ -999,13 +1067,16 @@ function drawTitle() {
   fade.addColorStop(0, 'rgba(246,239,223,0)'); fade.addColorStop(0.45, 'rgba(246,239,223,0.82)'); fade.addColorStop(1, 'rgba(240,231,210,0.96)');
   ctx.fillStyle = fade; ctx.fillRect(0, 0, W, H);
   const hero = img('heroine');
-  const ph = H * 0.56;
+  const run = savedRun();
+  const bw = Math.min(260, W - 80);
+  const by = H - SAFE_BOTTOM - (run ? 106 : 54) - Math.max(36, H * 0.07);
+  const ty = by - (game.best ? 96 : 80);
+  const ph = Math.min(H * 0.7, ty - 24 - SAFE_TOP);
   if (hero) {
     ctx.save(); ctx.shadowColor = 'rgba(120,80,50,0.25)'; ctx.shadowBlur = 18;
     drawContain(hero, W / 2, SAFE_TOP + ph / 2 - 6, W * 1.05, ph, true);
     ctx.restore();
   } else text('🌸', W / 2, SAFE_TOP + ph / 2, 72, '#000', 'center');
-  const ty = SAFE_TOP + ph + 22;
   ctx.save(); ctx.shadowColor = 'rgba(255,250,240,0.95)'; ctx.shadowBlur = 10;
   text(GAME_TITLE, W / 2 - 12, ty, 46, J.jade2, 'center', true, SERIF);
   ctx.restore();
@@ -1018,11 +1089,8 @@ function drawTitle() {
   text('牧', 0, -6, 12, '#fff2e6', 'center', true, SERIF); text('场', 0, 8, 12, '#fff2e6', 'center', true, SERIF);
   ctx.restore();
   ornamentLine(W / 2, ty + 34, W * 0.42, 6);
-  shadowText('乱世之中，和三国美少女们一起经营牧场', W / 2, ty + 54, 13, C.cream, 'center', false, SERIF);
-  if (game.best) text('最好成绩 · 撑过 ' + game.best + ' 周', W / 2, ty + 76, 11, C.gold, 'center');
-  const run = savedRun();
-  const bw = Math.min(260, W - 80);
-  const by = Math.min(H - SAFE_BOTTOM - (run ? 124 : 72), ty + 96);
+  shadowText('乱世之中，和三国美少女们一起经营牧场', W / 2, ty + 54, 13, J.inkSoft, 'center', false, SERIF);
+  if (game.best) text('最好成绩 · 撑过 ' + game.best + ' 周', W / 2, ty + 76, 12, J.jade, 'center', true);
   if (run) {
     button('继续上局', W / 2 - bw / 2, by, bw, 52, () => { if (!game.load(run)) game.newGame(); }, 'gold', true, 19);
     button('重新开始', W / 2 - bw / 2, by + 62, bw, 44, () => game.newGame(), 'ghost', true, 15);
@@ -1032,9 +1100,10 @@ function drawTitle() {
   // 玩法说明收进右上角的小按钮
   muteButton(W - PAD - 16, SAFE_TOP + 16);
   const hx = PAD + 16, hy = SAFE_TOP + 16;
-  ctx.beginPath(); ctx.arc(hx, hy, 15, 0, Math.PI * 2); ctx.fillStyle = metal('gold', hx - 15, hy - 15, hx + 15, hy + 15); ctx.fill();
-  ctx.beginPath(); ctx.arc(hx, hy, 13, 0, Math.PI * 2); ctx.fillStyle = '#2e1f18'; ctx.fill();
-  metalText('?', hx, hy + 1, 16, 'center', FONT);
+  ctx.save(); ctx.shadowColor = 'rgba(31,43,39,0.18)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+  ctx.beginPath(); ctx.arc(hx, hy, 14, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.restore();
+  text('?', hx, hy + 1, 16, J.jade2, 'center', true);
   hit(hx - 18, hy - 18, 36, 36, () => { showHelp = !showHelp; }, '玩法');
   if (showHelp) drawHelp();
 }

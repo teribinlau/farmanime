@@ -115,18 +115,23 @@ const popAt: Record<number, number> = {};
 
 // ---------- 布局 ----------
 const PAD = 12;
-const TOP_H = 66;
-const BOARD_PAD = 8;
-const INFO_H = 62;
-const BTN_H = 52;
+const HERO_H = H < 720 ? 104 : 122;   // 顶部青玉粮草卡
+const DAYS_H = 28;                     // 七日胶囊
+const TOP_H = HERO_H + 8 + DAYS_H;
+const BOARD_PAD = 8;                  // 奶白棋盘卡内边距
+const LEGEND_H = 24;                   // 卡底家族图例
+const INFO_H = 60;
+const BTN_H = 56;
 const BTN_Y = H - SAFE_BOTTOM - BTN_H - 14;
-// 卡牌改成弹窗后，棋盘可以占满宽度，并在剩余空间里尽量大
-const CELL = Math.floor(Math.min((W - PAD * 2 - BOARD_PAD * 2) / COLS,
-  (BTN_Y - 14 - INFO_H - 12 - (SAFE_TOP + TOP_H + 12) - BOARD_PAD * 2) / ROWS));
+const INFO_Y = BTN_Y - 12 - INFO_H;
+const BOARD_TOP = SAFE_TOP + TOP_H + 12;
+const BOARD_FREE = INFO_Y - 12 - BOARD_TOP - BOARD_PAD * 2 - LEGEND_H;
+const CELL = Math.floor(Math.min((W - PAD * 2 - BOARD_PAD * 2) / COLS, BOARD_FREE / ROWS));
+const BOARD_SPARE = Math.max(0, BOARD_FREE - CELL * ROWS);
+/** 棋盘排完还有余地时，主角从对白卡后面探出头肩 */
+const BUST_ROOM = BOARD_SPARE >= 64 ? Math.min(96, BOARD_SPARE) : 0;
 const BOARD_X = Math.floor((W - CELL * COLS) / 2);
-const BOARD_Y = Math.floor(SAFE_TOP + TOP_H + BOARD_PAD + 12
-  + Math.max(0, (BTN_Y - 14 - INFO_H - 12 - (SAFE_TOP + TOP_H + 12) - BOARD_PAD * 2 - CELL * ROWS) / 2));
-const INFO_Y = BTN_Y - 14 - INFO_H;
+const BOARD_Y = Math.floor(BOARD_TOP + BOARD_PAD + (BOARD_SPARE - BUST_ROOM) * 0.5);
 
 function cellCenter(i: number) {
   return { x: BOARD_X + (i % COLS) * CELL + CELL / 2, y: BOARD_Y + Math.floor(i / COLS) * CELL + CELL / 2 };
@@ -203,90 +208,41 @@ function corners4(x: number, y: number, w: number, h: number, s: number, color: 
   cloudCorner(x + w, y + h, s, Math.PI, color);
   cloudCorner(x, y + h, s, -Math.PI / 2, color);
 }
-interface PanelOpt { c?: number; fill?: string | CanvasGradient; corners?: boolean; glow?: string; frame?: Metal; dark?: boolean; }
-/** 面板：金属外框 + 象牙纸面（或黑漆面）+ 内描线 + 祥云角花 */
+// ---- 方向三「青玉大数字」：圆角卡片 + 青玉主色 + 米黄点缀 ----
+const J = { jade: '#2f7d6b', jade2: '#1f5c4e', jadeHi: '#3a937e', rice: '#f6e7b8', cream: '#fffaf0', ink: '#1f2b27', inkSoft: '#5d6b65', red: '#c2412a', mist: '#cfe3db' };
+interface PanelOpt { c?: number; fill?: string | CanvasGradient; corners?: boolean; glow?: string; frame?: Metal; dark?: boolean; r?: number; }
+/** 卡片：奶白（或青玉）圆角卡 + 柔和投影 */
 function panel(x: number, y: number, w: number, h: number, opt: PanelOpt = {}) {
-  const c = opt.c === undefined ? 8 : opt.c;
-  const frame = opt.frame || (opt.dark ? 'gold' : 'bronze');
+  const r = opt.r !== undefined ? opt.r : Math.min(22, h / 3);
   ctx.save();
-  if (opt.glow) { ctx.shadowColor = opt.glow; ctx.shadowBlur = 18; }
-  else { ctx.shadowColor = 'rgba(40,24,10,0.32)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 4; }
-  chamfer(x, y, w, h, c);
-  ctx.fillStyle = metal(frame, x, y, x + w * 0.6, y + h); ctx.fill();
-  ctx.restore();
-  const b = 2.5;
-  chamfer(x + b, y + b, w - b * 2, h - b * 2, Math.max(0, c - 1));
+  if (opt.glow) { ctx.shadowColor = opt.glow; ctx.shadowBlur = 20; }
+  else { ctx.shadowColor = 'rgba(31,43,39,0.18)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 5; }
+  rr(x, y, w, h, r);
   if (opt.fill) ctx.fillStyle = opt.fill;
-  else if (opt.dark) {
-    const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, '#3d2a22'); g.addColorStop(1, '#1a110d');
-    ctx.fillStyle = g;
-  } else {
-    const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, '#fffaf0'); g.addColorStop(0.6, '#f9f1df'); g.addColorStop(1, '#f0e3c6');
-    ctx.fillStyle = g;
-  }
+  else if (opt.dark) { const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, J.jadeHi); g.addColorStop(1, J.jade); ctx.fillStyle = g; }
+  else ctx.fillStyle = 'rgba(255,250,240,0.97)';
   ctx.fill();
-  // 顶部内阴影，让纸面像嵌在框里
-  ctx.save(); chamfer(x + b, y + b, w - b * 2, h - b * 2, Math.max(0, c - 1)); ctx.clip();
-  const ish = ctx.createLinearGradient(0, y, 0, y + 12);
-  ish.addColorStop(0, opt.dark ? 'rgba(255,220,160,0.14)' : 'rgba(110,70,30,0.16)'); ish.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = ish; ctx.fillRect(x, y, w, 12);
   ctx.restore();
-  const ins = 6.5;
-  if (w > 60 && h > 40) {
-    chamfer(x + ins, y + ins, w - ins * 2, h - ins * 2, Math.max(0, c - 4));
-    ctx.lineWidth = 0.8; ctx.strokeStyle = opt.dark ? 'rgba(226,188,106,0.45)' : 'rgba(154,106,42,0.45)'; ctx.stroke();
-  }
-  if (opt.corners !== false && w > 90 && h > 70) {
-    const s = Math.min(9, h / 9);
-    corners4(x + ins + 2, y + ins + 2, w - ins * 2 - 4, h - ins * 2 - 4, s, opt.dark ? 'rgba(226,188,106,0.85)' : 'rgba(154,106,42,0.8)');
-  }
 }
-/** 黑漆胶囊：顶部资源条用 */
+/** 青玉小卡：数据块用 */
 function lacquer(x: number, y: number, w: number, h: number, r = 12) {
   ctx.save();
-  ctx.shadowColor = 'rgba(30,16,8,0.4)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
+  ctx.shadowColor = 'rgba(31,92,78,0.3)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
   rr(x, y, w, h, r);
-  const g = ctx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, 'rgba(66,44,34,0.94)'); g.addColorStop(1, 'rgba(24,15,11,0.94)');
+  const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, J.jadeHi); g.addColorStop(1, J.jade);
   ctx.fillStyle = g; ctx.fill();
-  ctx.restore();
-  rr(x + 0.75, y + 0.75, w - 1.5, h - 1.5, r);
-  ctx.lineWidth = 1.5; ctx.strokeStyle = metal('gold', x, y, x + w * 0.5, y + h); ctx.stroke();
-  rr(x + 3.5, y + 3.5, w - 7, h - 7, Math.max(2, r - 3));
-  ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(226,188,106,0.3)'; ctx.stroke();
-  // 顶部高光
-  ctx.save(); rr(x, y, w, h, r); ctx.clip();
-  const hl = ctx.createLinearGradient(0, y, 0, y + h * 0.5);
-  hl.addColorStop(0, 'rgba(255,230,190,0.16)'); hl.addColorStop(1, 'rgba(255,230,190,0)');
-  ctx.fillStyle = hl; ctx.fillRect(x, y, w, h * 0.5);
   ctx.restore();
 }
-/** 飘带横幅：标题用 */
+/** 标题胶囊（替代飘带） */
 function ribbon(cx: number, y: number, w: number, h: number, label: string, size = 20, kind: Metal = 'red') {
-  const x = cx - w / 2;
-  const tail = h * 0.75;
-  // 两端折尾
-  [-1, 1].forEach((d) => {
-    const ex = d < 0 ? x - tail * 0.9 : x + w + tail * 0.9;
-    const ix = d < 0 ? x + tail * 0.5 : x + w - tail * 0.5;
-    ctx.beginPath();
-    ctx.moveTo(ix, y + 6); ctx.lineTo(ex, y + 6); ctx.lineTo(ex + d * -tail * 0.4, y + 6 + h / 2); ctx.lineTo(ex, y + 6 + h); ctx.lineTo(ix, y + 6 + h); ctx.closePath();
-    ctx.fillStyle = kind === 'red' ? '#7a1a12' : '#2a1a12'; ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = metal('gold', ex, y, ix, y + h); ctx.stroke();
-  });
+  ctx.font = 'bold ' + size + 'px ' + SERIF;
+  const tw = Math.max(w * 0.7, ctx.measureText(label).width + h * 1.4);
   ctx.save();
-  ctx.shadowColor = 'rgba(40,10,5,0.4)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
-  chamfer(x, y, w, h, 4);
-  const g = ctx.createLinearGradient(0, y, 0, y + h);
-  if (kind === 'red') { g.addColorStop(0, '#d8523b'); g.addColorStop(0.55, '#ac2c1d'); g.addColorStop(1, '#801b12'); }
-  else { g.addColorStop(0, '#4a3328'); g.addColorStop(1, '#1d130e'); }
-  ctx.fillStyle = g; ctx.fill();
+  ctx.shadowColor = 'rgba(31,43,39,0.25)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
+  rr(cx - tw / 2, y, tw, h, h / 2);
+  ctx.fillStyle = kind === 'red' ? J.jade : J.ink; ctx.fill();
   ctx.restore();
-  chamfer(x + 0.75, y + 0.75, w - 1.5, h - 1.5, 4); ctx.lineWidth = 1.5; ctx.strokeStyle = metal('gold', x, y, x + w, y + h); ctx.stroke();
-  chamfer(x + 4, y + 4, w - 8, h - 8, 2); ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(255,220,160,0.45)'; ctx.stroke();
-  metalText(label, cx, y + h / 2 + 1, size, 'center');
+  text(label, cx, y + h / 2 + 1, size, '#fff', 'center', true, SERIF);
 }
 type Align = 'left' | 'center' | 'right';
 function text(s: string, x: number, y: number, size: number, color: string, align: Align = 'left', bold = false, font = FONT) {
@@ -307,21 +263,10 @@ function goldText(s: string, x: number, y: number, size: number, align: Align = 
   ctx.fillText(s, x, y);
 }
 /** 深底上的鎏金字：金属渐变 + 深色描边 + 投影 */
+/** 深底上的亮字（青玉卡上的数字） */
 function metalText(s: string, x: number, y: number, size: number, align: Align = 'center', font = SERIF, kind: Metal = 'gold') {
-  ctx.save();
-  ctx.font = 'bold ' + size + 'px ' + font;
-  ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  ctx.shadowColor = 'rgba(20,8,4,0.55)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1.5;
-  ctx.lineWidth = Math.max(2, size / 7); ctx.strokeStyle = 'rgba(40,18,8,0.9)';
-  ctx.strokeText(s, x, y);
-  ctx.restore();
-  ctx.font = 'bold ' + size + 'px ' + font;
-  ctx.textAlign = align; ctx.textBaseline = 'middle';
-  const g = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
-  const m = METALS[kind];
-  g.addColorStop(0, m[0]); g.addColorStop(0.45, m[1]); g.addColorStop(0.55, m[3]); g.addColorStop(1, m[2]);
-  ctx.fillStyle = g;
-  ctx.fillText(s, x, y);
+  const col: Record<Metal, string> = { gold: '#fff8e6', silver: '#ffffff', bronze: '#f6e7b8', jade: '#c9f2df', red: '#ffc2b0' };
+  text(s, x, y, size, col[kind], align, true, font);
 }
 function shadowText(s: string, x: number, y: number, size: number, color: string, align: Align = 'left', bold = false, font = FONT) {
   ctx.save();
@@ -329,14 +274,33 @@ function shadowText(s: string, x: number, y: number, size: number, color: string
   text(s, x, y, size, color, align, bold, font);
   ctx.restore();
 }
-function wrap(s: string, x: number, y: number, maxW: number, size: number, color: string, lineH: number, maxLines: number, align: Align = 'left') {
+/** 避头尾：这些标点不放在行首 / 行尾 */
+const NO_START = '，。！？、；：）」』》…—,.!?;:)';
+const NO_END = '（「『《(';
+function splitLines(s: string, maxW: number, size: number) {
   ctx.font = size + 'px ' + FONT;
   const lines: string[] = [];
   let line = '';
   for (const ch of Array.from(s)) {
-    if (ctx.measureText(line + ch).width > maxW && line) { lines.push(line); line = ch; } else line += ch;
+    if (ctx.measureText(line + ch).width > maxW && line && NO_START.indexOf(ch) < 0) {
+      // 行尾不留「（『这类开头符号，挪到下一行
+      const last = line[line.length - 1];
+      if (NO_END.indexOf(last) >= 0 && line.length > 1) { lines.push(line.slice(0, -1)); line = last + ch; } else { lines.push(line); line = ch; }
+    } else line += ch;
   }
   if (line) lines.push(line);
+  // 末行只剩一两个字时，从上一行挪一个字下来，避免孤字
+  const n = lines.length;
+  if (n >= 2 && Array.from(lines[n - 1]).length <= 2) {
+    const prev = Array.from(lines[n - 2]);
+    let take = 1;
+    while (take < prev.length - 1 && NO_START.indexOf(prev[prev.length - take]) >= 0) take++;
+    if (prev.length - take >= 4) { lines[n - 2] = prev.slice(0, -take).join(''); lines[n - 1] = prev.slice(-take).join('') + lines[n - 1]; }
+  }
+  return lines;
+}
+function wrap(s: string, x: number, y: number, maxW: number, size: number, color: string, lineH: number, maxLines: number, align: Align = 'left') {
+  const lines = splitLines(s, maxW, size);
   if (lines.length > maxLines) {
     lines.length = maxLines;
     lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
@@ -354,54 +318,27 @@ function pressAmount(x: number, y: number) {
 }
 type BtnStyle = 'gold' | 'crimson' | 'violet' | 'ghost';
 /** 按钮：有厚度的漆面 + 鎏金边 + 顶部高光，按下会压下去 */
-function button(label: string, x: number, y: number, w: number, h: number, onTap: () => void, style: BtnStyle = 'gold', enabled = true, size = 17) {
-  const cols: Record<BtnStyle, [string, string, string, string]> = {
-    gold: ['#e35a41', '#a8291b', '#5e130b', '#fff4dc'],
-    crimson: ['#c8442f', '#86200f', '#4c0f07', '#fff1d8'],
-    violet: ['#5db195', '#2c7560', '#163e33', '#f2fff8'],
-    ghost: ['#fffaf0', '#eadcbd', '#9b7f55', '#4a3424'],
+/** 按钮：圆角胶囊，有一点厚度，按下会压下去 */
+function button(label: string, x: number, y: number, w: number, h: number, onTap: () => void, style: BtnStyle = 'gold', enabled = true, size = 17, shown?: string) {
+  const cols: Record<BtnStyle, [string, string, string]> = {
+    gold: [J.ink, '#0c1311', J.rice],
+    crimson: [J.red, '#7e2416', '#fff4e8'],
+    violet: [J.jade, J.jade2, '#ffffff'],
+    ghost: ['#ffffff', '#d9d2c2', J.ink],
   };
-  const [a, b, base, fg] = enabled ? cols[style] : ['#ddd4c4', '#c2b7a5', '#8f8676', '#8a7f70'];
+  const [face, base, fg] = enabled ? cols[style] : ['#e4e0d6', '#c9c3b6', '#9a958a'];
   const p = pressAmount(x, y);
-  const depth = Math.min(5, h * 0.1);
-  const dy = p * (depth - 1);
-  const fh = h - depth;
-  const c = Math.min(10, fh / 3.2);
+  const depth = 5, fh = h - depth, dy = p * (depth - 1);
+  const r = Math.min(fh / 2, 26);
   ctx.save();
-  const sc = 1 - 0.035 * p;
+  const sc = 1 - 0.03 * p;
   ctx.translate(x + w / 2, y + h / 2); ctx.scale(sc, sc); ctx.translate(-(x + w / 2), -(y + h / 2));
-  // 底座（厚度）
-  ctx.save();
-  ctx.shadowColor = 'rgba(40,20,8,0.35)'; ctx.shadowBlur = 8 - p * 4; ctx.shadowOffsetY = 3 - p * 2;
-  chamfer(x, y + depth, w, fh, c); ctx.fillStyle = base; ctx.fill();
+  ctx.save(); ctx.shadowColor = 'rgba(31,43,39,0.22)'; ctx.shadowBlur = 10 - p * 5; ctx.shadowOffsetY = 4 - p * 2;
+  rr(x, y + depth, w, fh, r); ctx.fillStyle = base; ctx.fill();
   ctx.restore();
-  // 面
-  const fy = y + dy;
-  chamfer(x, fy, w, fh, c);
-  const g = ctx.createLinearGradient(0, fy, 0, fy + fh);
-  g.addColorStop(0, a); g.addColorStop(1, b);
-  ctx.fillStyle = g; ctx.fill();
-  ctx.save(); chamfer(x, fy, w, fh, c); ctx.clip();
-  const hl = ctx.createLinearGradient(0, fy, 0, fy + fh * 0.55);
-  hl.addColorStop(0, 'rgba(255,255,255,' + (style === 'ghost' ? 0.6 : 0.32) + ')'); hl.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = hl; ctx.fillRect(x, fy, w, fh * 0.55);
-  ctx.restore();
-  chamfer(x + 0.75, fy + 0.75, w - 1.5, fh - 1.5, c);
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = enabled ? metal(style === 'ghost' ? 'bronze' : 'gold', x, fy, x + w * 0.4, fy + fh) : 'rgba(140,124,104,0.6)';
-  ctx.stroke();
-  if (fh > 34) {
-    chamfer(x + 4, fy + 4, w - 8, fh - 8, Math.max(0, c - 3));
-    ctx.lineWidth = 0.7; ctx.strokeStyle = style === 'ghost' ? 'rgba(154,106,42,0.35)' : 'rgba(255,230,180,0.4)'; ctx.stroke();
-  }
-  if (w > 140 && enabled) {
-    const orn = style === 'ghost' ? 'rgba(154,106,42,0.7)' : 'rgba(255,226,160,0.8)';
-    [x + 16, x + w - 16].forEach((cx) => { diamond(cx, fy + fh / 2, 3.5, orn); });
-  }
-  ctx.save();
-  if (style !== 'ghost' && enabled) { ctx.shadowColor = 'rgba(50,10,4,0.6)'; ctx.shadowBlur = 2; ctx.shadowOffsetY = 1; }
-  text(label, x + w / 2, fy + fh / 2 + 1, size, fg, 'center', true, SERIF);
-  ctx.restore();
+  rr(x, y + dy, w, fh, r); ctx.fillStyle = face; ctx.fill();
+  if (style === 'ghost' && enabled) { ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(31,43,39,0.08)'; ctx.stroke(); }
+  text(shown || label, x + w / 2, y + dy + fh / 2 + 1, size, fg, 'center', true, FONT);
   ctx.restore();
   if (enabled) hit(x, y, w, h, onTap, label);
 }
@@ -516,13 +453,9 @@ function paperScene() {
 }
 
 function muteButton(x: number, y: number) {
-  ctx.save();
-  ctx.shadowColor = 'rgba(30,16,8,0.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
-  ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.fillStyle = metal('gold', x - 15, y - 15, x + 15, y + 15); ctx.fill();
+  ctx.save(); ctx.shadowColor = 'rgba(31,43,39,0.18)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+  ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
   ctx.restore();
-  ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2);
-  const g = ctx.createLinearGradient(0, y - 13, 0, y + 13); g.addColorStop(0, '#4a3328'); g.addColorStop(1, '#1d130e');
-  ctx.fillStyle = g; ctx.fill();
   text(muted ? '🔇' : '🔊', x, y + 1, 12, '#fff', 'center');
   hit(x - 18, y - 18, 36, 36, toggleMute);
 }
@@ -533,8 +466,7 @@ let inflight = 0;
 let coinPulse = -9;
 interface Fly { x0: number; y0: number; v: number; t0: number; done: boolean; }
 let flies: Fly[] = [];
-const HUD_Y = SAFE_TOP + 2, HUD_H = 56;
-const GRAIN = { x: W - PAD - 108, y: HUD_Y + HUD_H / 2 };
+const GRAIN = { x: PAD + 70, y: SAFE_TOP + HERO_H * 0.5 };
 function tickCoins(dt: number) {
   const target = game.coins - inflight;
   if (shownCoins < 0 || game.mode === 'title') { shownCoins = game.coins; return; }
@@ -551,86 +483,112 @@ function drawFlies() {
       return;
     }
     const e = t * t;
-    // 往上抛一点再飞过去
-    const cx = (f.x0 + GRAIN.x) / 2, cy = Math.min(f.y0, GRAIN.y) - 60;
+    const cx = (f.x0 + GRAIN.x) / 2 + 40, cy = Math.min(f.y0, GRAIN.y) - 40;
     const x = (1 - e) * (1 - e) * f.x0 + 2 * (1 - e) * e * cx + e * e * GRAIN.x;
     const y = (1 - e) * (1 - e) * f.y0 + 2 * (1 - e) * e * cy + e * e * GRAIN.y;
-    const r = 8 - t * 3;
+    const r = 7 - t * 2;
     ctx.save();
-    ctx.shadowColor = 'rgba(255,190,70,0.95)'; ctx.shadowBlur = 14;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = metal('gold', x - r, y - r, x + r, y + r); ctx.fill();
+    ctx.shadowColor = 'rgba(246,231,184,0.95)'; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = J.rice; ctx.fill();
     ctx.restore();
-    ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,250,225,0.9)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r * 0.5, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
   });
   flies = flies.filter((f) => !f.done);
 }
+function chip(s: string, x: number, y: number, h: number, fill: string, color: string, size = 12) {
+  ctx.font = 'bold ' + size + 'px ' + FONT;
+  const w = ctx.measureText(s).width + h;
+  rr(x, y, w, h, h / 2); ctx.fillStyle = fill; ctx.fill();
+  text(s, x + w / 2, y + h / 2 + 0.5, size, color, 'center', true);
+  return w;
+}
 
+/** 顶部青玉卡：粮草是整屏最大的数字，右边诸侯头像外圈是军粮进度 */
 function drawHUD() {
-  const y = HUD_Y, h = HUD_H;
-  // 左：周数和天数
-  const lw = 82;
-  lacquer(PAD, y, lw, h, 12);
-  metalText('第' + game.week + '周', PAD + lw / 2, y + 21, 19);
-  const day = Math.min(game.day, DAYS_PER_WEEK);
-  for (let d = 1; d <= DAYS_PER_WEEK; d++) {
-    const cx = PAD + lw / 2 + (d - 4) * 9.5;
-    if (d === day) { ctx.save(); ctx.shadowColor = 'rgba(255,120,80,0.9)'; ctx.shadowBlur = 6; diamond(cx, y + 41, 4.2, '#ff8a5c'); ctx.restore(); }
-    else diamond(cx, y + 41, 2.8, d < day ? C.brass : 'rgba(246,231,196,0.22)');
-  }
-  if (game.endless) text('无尽', PAD + lw / 2, y + h + 9, 10, C.warn, 'center', true);
-  // 右：粮草（金色徽章 + 滚动数字）
-  const rx = W - PAD - 104, rw = 104;
-  lacquer(rx, y, rw, h, 12);
-  const pk = Math.max(0, 1 - (clock - coinPulse) / 0.3);
-  const mr = 19 + pk * 3;
-  ctx.save(); ctx.shadowColor = 'rgba(255,190,80,' + (0.4 + pk * 0.5) + ')'; ctx.shadowBlur = 8 + pk * 10;
-  ctx.beginPath(); ctx.arc(GRAIN.x, GRAIN.y, mr, 0, Math.PI * 2); ctx.fillStyle = metal('gold', GRAIN.x - mr, GRAIN.y - mr, GRAIN.x + mr, GRAIN.y + mr); ctx.fill();
+  const x = PAD, y = SAFE_TOP, w = W - PAD * 2, h = HERO_H;
+  ctx.save(); ctx.shadowColor = 'rgba(31,92,78,0.35)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8;
+  rr(x, y, w, h, 26);
+  const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, J.jadeHi); g.addColorStop(1, J.jade);
+  ctx.fillStyle = g; ctx.fill();
   ctx.restore();
-  ctx.beginPath(); ctx.arc(GRAIN.x, GRAIN.y, mr - 3.5, 0, Math.PI * 2);
-  const ig = ctx.createRadialGradient(GRAIN.x, GRAIN.y - 4, 2, GRAIN.x, GRAIN.y, mr);
-  ig.addColorStop(0, '#fffaf0'); ig.addColorStop(1, '#e9d4a8');
-  ctx.fillStyle = ig; ctx.fill();
-  text('🌾', GRAIN.x, GRAIN.y + 1, 17 + pk * 3, '#000', 'center');
-  const shown = Math.round(shownCoins < 0 ? game.coins : shownCoins);
-  metalText(String(shown), rx + 26, y + 22, 22 + pk * 3, 'left', FONT);
-  text('今晚 +' + game.previewIncome(), rx + 26, y + 42, 10.5, C.lacqMuted, 'left');
-  // 中：诸侯与军粮进度
-  const mx = PAD + lw + 6, mw = GRAIN.x - 24 - mx;
-  lacquer(mx, y, mw, h, 12);
+  // 一圈很淡的水纹，别让青玉卡太平
+  ctx.save(); rr(x, y, w, h, 26); ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 10;
+  for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(x + w * 0.62, y + h * 1.25, 60 + k * 34, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.restore();
   const rent = game.rentOf(), lord = game.lord;
-  avatar(lord.art, lord.icon, mx + 22, y + h / 2, 14, '#c9452f');
-  const left = DAYS_PER_WEEK - day + 1;
+  const shown = Math.round(shownCoins < 0 ? game.coins : shownCoins);
   const ok = shown >= rent;
-  text(lord.name, mx + 42, y + 17, 12, C.lacq, 'left', true, SERIF);
-  ctx.font = 'bold 10px ' + FONT;
-  const chip = '还剩' + left + '天';
-  const cw = ctx.measureText(chip).width + 12;
-  fillRR(mx + mw - 8 - cw, y + 9, cw, 16, 8, ok ? 'rgba(63,143,120,0.9)' : 'rgba(194,58,43,0.92)');
-  text(chip, mx + mw - 8 - cw / 2, y + 17.5, 10, '#fff6e6', 'center', true);
-  const bx = mx + 42, bw = mw - 50, bh = 13, by = y + 31;
-  rr(bx, by, bw, bh, 6.5); ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fill();
-  ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(226,188,106,0.55)'; ctx.stroke();
-  const f = Math.max(0.04, Math.min(1, shown / Math.max(1, rent)));
-  const pg = ctx.createLinearGradient(0, by, 0, by + bh);
-  if (ok) { pg.addColorStop(0, '#8fe0c0'); pg.addColorStop(0.5, '#3f9e80'); pg.addColorStop(1, '#2a7360'); }
-  else { pg.addColorStop(0, '#ffb08f'); pg.addColorStop(0.5, '#d4553a'); pg.addColorStop(1, '#9a2c1c'); }
-  ctx.save(); rr(bx, by, bw, bh, 6.5); ctx.clip();
-  rr(bx + 1, by + 1, (bw - 2) * f, bh - 2, 5.5); ctx.fillStyle = pg; ctx.fill();
-  // 进度条上流动的光
-  const sx = bx + ((clock * 50) % (bw + 40)) - 20;
-  const sg = ctx.createLinearGradient(sx - 16, 0, sx + 16, 0);
-  sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(255,255,255,0.35)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = sg; ctx.fillRect(bx, by, (bw - 2) * f, bh);
+  text('粮草 · 第' + game.week + '周' + (game.endless ? ' · 无尽' : ''), x + 20, y + 20, 13, 'rgba(255,255,255,0.8)', 'left', true);
+  const pk = Math.max(0, 1 - (clock - coinPulse) / 0.3);
+  const big = (h > 110 ? 56 : 46) * (1 + pk * 0.06);
+  const ny = y + h * 0.5 + 2;
+  ctx.save(); if (pk > 0) { ctx.shadowColor = 'rgba(246,231,184,' + pk + ')'; ctx.shadowBlur = 16; }
+  text(String(shown), x + 18, ny, big, '#ffffff', 'left', true, SERIF);
   ctx.restore();
-  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 2;
-  text(shown + ' / ' + rent, bx + bw / 2, by + bh / 2 + 0.5, 9.5, '#fff8e8', 'center', true);
-  ctx.restore();
+  ctx.font = 'bold ' + big + 'px ' + SERIF;
+  const nw = ctx.measureText(String(shown)).width;
+  GRAIN.x = x + 18 + nw / 2; GRAIN.y = ny;
+  text('/ ' + rent, x + 24 + nw, ny + big * 0.18, 17, 'rgba(255,255,255,0.72)', 'left', true);
+  // 下方两枚小胶囊
+  const cy = y + h - 30;
+  let cx = x + 18;
+  cx += chip('今晚 +' + game.previewIncome(), cx, cy, 22, 'rgba(255,255,255,0.16)', '#ffffff') + 8;
+  chip(ok ? '够交了' : '还差 ' + (rent - shown), cx, cy, 22, ok ? J.rice : 'rgba(255,255,255,0.16)', ok ? J.jade2 : '#ffffff');
+  // 右：进度环 + 诸侯头像
+  const R = h * 0.36, rx = x + w - 18 - R, ry = y + h * 0.45;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(rx, ry, R, 0, Math.PI * 2); ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.stroke();
+  const f = Math.max(0.02, Math.min(1, shown / Math.max(1, rent)));
+  ctx.beginPath(); ctx.arc(rx, ry, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.strokeStyle = J.rice; ctx.stroke();
+  ctx.lineCap = 'butt';
+  avatar(lord.art, lord.icon, rx, ry, R - 11, J.rice);
+  const day = Math.min(game.day, DAYS_PER_WEEK);
+  const left = DAYS_PER_WEEK - day + 1;
+  const tag = lord.name + ' · ' + (left <= 1 ? '今晚收粮' : left + '天后');
+  ctx.font = 'bold 11px ' + FONT;
+  const tw = ctx.measureText(tag).width + 16;
+  rr(rx - tw / 2, ry + R - 6, tw, 20, 10); ctx.fillStyle = ok ? J.jade2 : J.red; ctx.fill();
+  text(tag, rx, ry + R + 4.5, 11, '#fff', 'center', true);
+  drawDays();
+}
+/** 七日条：一整条奶白底，今天是墨色胶囊，过去淡青，第七天带一个朱砂点（交粮日） */
+function drawDays() {
+  const y = SAFE_TOP + HERO_H + 8;
+  const bx = PAD, bw = W - PAD * 2 - 38;
+  panel(bx, y, bw, DAYS_H, { r: DAYS_H / 2, fill: 'rgba(255,250,240,0.97)' });
+  const inset = 3, w = (bw - inset * 2) / 7;
+  const day = Math.min(game.day, DAYS_PER_WEEK);
+  ['一', '二', '三', '四', '五', '六', '七'].forEach((s, k) => {
+    const d = k + 1, x = bx + inset + k * w, cy = y + DAYS_H / 2 + 0.5;
+    if (d === day) {
+      rr(x + 1, y + inset, w - 2, DAYS_H - inset * 2, (DAYS_H - inset * 2) / 2); ctx.fillStyle = J.ink; ctx.fill();
+      text('周' + s, x + w / 2, cy, 12, '#fff', 'center', true);
+    } else if (d < day) {
+      text('✓', x + w / 2, cy, 12, J.jade, 'center', true);
+    } else {
+      text(s, x + w / 2, cy, 12, '#9aa49f', 'center', true);
+    }
+    if (d === DAYS_PER_WEEK && d !== day) {
+      ctx.beginPath(); ctx.arc(x + w / 2 + 9, y + 7, 2.6, 0, Math.PI * 2); ctx.fillStyle = J.red; ctx.fill();
+    }
+  });
+  muteButton(W - PAD - 15, y + DAYS_H / 2);
 }
 
 function drawBoard() {
   const fx = BOARD_X - BOARD_PAD, fy = BOARD_Y - BOARD_PAD, fw = CELL * COLS + BOARD_PAD * 2, fh = CELL * ROWS + BOARD_PAD * 2;
-  if (img('bg_scene')) fillRR(fx + 2, fy + 2, fw - 4, fh - 4, 10, 'rgba(70,90,40,0.10)');
-  else panel(fx, fy, fw, fh, { c: 12, fill: 'rgba(238,228,204,0.92)' });
+  // 奶白圆角棋盘卡，底部一行家族图例
+  panel(fx, fy, fw, fh + LEGEND_H, { r: 22, fill: 'rgba(255,250,240,0.94)' });
+  {
+    let lx = fx + 12; const ly = fy + fh + LEGEND_H / 2 - 4;
+    (Object.keys(FAMILIES) as (keyof typeof FAMILIES)[]).forEach((k) => {
+      rr(lx, ly - 5, 10, 10, 3); ctx.fillStyle = FAMILIES[k].color; ctx.fill();
+      text(FAMILIES[k].name, lx + 14, ly + 0.5, 12, J.inkSoft, 'left', true);
+      lx += 52;
+    });
+    text('同色相邻 +1', fx + fw - 12, ly + 0.5, 12, J.inkSoft, 'right');
+  }
   // 伙伴头像挂在棋盘右上角外沿
   let rx = fx + fw - 14;
   for (let k = game.relics.length - 1; k >= 0; k--) {
@@ -645,30 +603,52 @@ function drawBoard() {
     const x = BOARD_X + (i % COLS) * CELL, y = BOARD_Y + Math.floor(i / COLS) * CELL;
     const t = TERRAINS[cell.terrain];
     const tile = img('tile_' + cell.terrain);
-    const g = 2, r = 7;
-    ctx.save(); rr(x + g, y + g, CELL - g * 2, CELL - g * 2, r); ctx.clip();
-    if (tile) ctx.drawImage(tile, x + g, y + g, CELL - g * 2, CELL - g * 2);
-    else { ctx.fillStyle = t.color; ctx.fillRect(x, y, CELL, CELL); }
-    // 压暗一点，再加内阴影和顶部高光，让格子更有质感
-    const sh = ctx.createLinearGradient(0, y, 0, y + CELL);
-    sh.addColorStop(0, 'rgba(255,255,255,0.10)'); sh.addColorStop(0.5, 'rgba(0,0,0,0.05)'); sh.addColorStop(1, 'rgba(0,0,0,0.30)');
-    ctx.fillStyle = sh; ctx.fillRect(x, y, CELL, CELL);
-    if (cell.terrain === 'wild') { ctx.fillStyle = 'rgba(40,24,30,0.38)'; ctx.fillRect(x, y, CELL, CELL); }
-    ctx.restore();
-    rr(x + g + 0.5, y + g + 0.5, CELL - g * 2 - 1, CELL - g * 2 - 1, r);
-    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(70,50,30,0.35)'; ctx.stroke();
-    if (sel && game.canPlace(sel, cell, true)) {
-      const repl = sel.kind === 'creature' && !!cell.c;
-      ctx.save();
-      ctx.shadowColor = 'rgba(184,67,47,' + pulse * 0.8 + ')'; ctx.shadowBlur = 10;
-      rr(x + g + 1, y + g + 1, CELL - g * 2 - 2, CELL - g * 2 - 2, r);
-      ctx.lineWidth = repl ? 1.5 : 2.5;
-      ctx.strokeStyle = repl ? 'rgba(184,67,47,' + (0.35 + pulse * 0.4) + ')' : 'rgba(255,250,236,' + (0.6 + pulse * 0.4) + ')';
-      if (repl) ctx.setLineDash([4, 3]);
-      ctx.stroke();
-      ctx.setLineDash([]);
+    const g = 3, r = 14;
+    const tw = CELL - g * 2, tf = CELL - g * 2 - 3;
+    const wild = cell.terrain === 'wild';
+    const famCol = cell.c ? FAMILIES[CREATURES[cell.c.type].fam].color : '';
+    if (wild) {
+      rr(x + g, y + g, tw, tf, r); ctx.fillStyle = '#efe8d6'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#e2d8c0'; ctx.stroke();
+      if (!cell.c) {
+        const cx = x + CELL / 2, cy = y + g + tf / 2;
+        ctx.beginPath(); ctx.moveTo(cx, cy - 5); ctx.lineTo(cx + 5, cy); ctx.lineTo(cx, cy + 5); ctx.lineTo(cx - 5, cy); ctx.closePath();
+        ctx.lineWidth = 1.2; ctx.strokeStyle = '#d6cbb0'; ctx.stroke();
+      }
+    } else {
+      rr(x + g, y + g + 3, tw, tf, r); ctx.fillStyle = 'rgba(31,43,39,0.18)'; ctx.fill();
+      ctx.save(); rr(x + g, y + g, tw, tf, r); ctx.clip();
+      if (tile) ctx.drawImage(tile, x + g, y + g, tw, tf);
+      else { ctx.fillStyle = t.color; ctx.fillRect(x, y, CELL, CELL); }
+      const sh = ctx.createLinearGradient(0, y + g, 0, y + g + tf);
+      sh.addColorStop(0, 'rgba(255,255,255,0.12)'); sh.addColorStop(0.5, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.12)');
+      ctx.fillStyle = sh; ctx.fillRect(x, y, CELL, CELL);
       ctx.restore();
-
+    }
+    // 有动物：按家族色描一圈
+    if (cell.c && !hops[cell.c.id]) {
+      rr(x + g + 1.5, y + g + 1.5, tw - 3, tf - 3, r - 1.5); ctx.lineWidth = 3; ctx.strokeStyle = famCol; ctx.stroke();
+    }
+    if (sel) {
+      if (game.canPlace(sel, cell, true)) {
+        // 能放的格子：青玉描边 + 呼吸光
+        const repl = sel.kind === 'creature' && !!cell.c;
+        ctx.save();
+        ctx.shadowColor = repl ? 'rgba(194,65,42,' + pulse * 0.7 + ')' : 'rgba(47,125,107,' + (0.4 + pulse * 0.5) + ')'; ctx.shadowBlur = 12;
+        rr(x + g + 1.5, y + g + 1.5, tw - 3, tf - 3, r - 1);
+        ctx.lineWidth = repl ? 2 : 3.5;
+        ctx.strokeStyle = repl ? 'rgba(194,65,42,' + (0.45 + pulse * 0.4) + ')' : 'rgba(47,125,107,' + (0.65 + pulse * 0.35) + ')';
+        if (repl) ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        if (!cell.c) {
+          rr(x + g, y + g, tw, tf, r); ctx.fillStyle = 'rgba(47,125,107,' + (0.1 + pulse * 0.1) + ')'; ctx.fill();
+        }
+      } else {
+        // 放不了的格子淡下去，让能放的跳出来
+        rr(x + g, y + g, tw, tf, r); ctx.fillStyle = 'rgba(255,250,240,0.55)'; ctx.fill();
+      }
     }
     if (cell.c) {
       // 换位置：先停在原处（等夜里的收入数字飘完），再跳到新格子
@@ -697,18 +677,17 @@ function drawBoard() {
       if (!hop) moving.pop()!();
       ctx.save(); ctx.translate(ox, oy - lift);
       if (cell.c.bonus > 0) {
-        diamond(x + 11, y + 11, 9, metal('gold', x + 2, y + 2, x + 20, y + 20) as any);
-        diamond(x + 11, y + 11, 7.2, '#7a4fa0');
-        text('+' + cell.c.bonus, x + 11, y + 11.5, 8, '#fff', 'center', true);
+        chip('+' + cell.c.bonus, x + 6, y + 6, 17, J.rice, '#7a5a12', 10.5);
       }
       if (cell.c.last !== null) {
         const s = String(cell.c.last);
-        ctx.font = 'bold 10px ' + FONT;
-        const bw = Math.max(20, ctx.measureText(s).width + 10);
-        chamfer(x + CELL - bw - 3, y + CELL - 17, bw, 14, 4);
-        ctx.fillStyle = 'rgba(252,247,235,0.95)'; ctx.fill();
-        ctx.lineWidth = 0.8; ctx.strokeStyle = C.line; ctx.stroke();
-        text(s, x + CELL - 3 - bw / 2, y + CELL - 9.5, 10, C.crimson, 'center', true);
+        ctx.font = 'bold 13px ' + FONT;
+        const bw = Math.max(24, ctx.measureText(s).width + 12), bh = 20;
+        const bx = x + CELL - bw - 6, by = y + CELL - bh - 8;
+        ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.22)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
+        rr(bx, by, bw, bh, bh / 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+        ctx.restore();
+        text(s, bx + bw / 2, by + bh / 2 + 0.5, 13, J.ink, 'center', true);
       }
       ctx.restore();
     }
@@ -730,23 +709,71 @@ let moving: (() => void)[] = [];
 /** 新放下的动物弹一下：0→1 时略微超出再回落 */
 function popScale(t: number) { const c = 1.7; const u = t - 1; return Math.max(0.05, 1 + (c + 1) * u * u * u + c * u * u); }
 
-/** 主角头像 + 对话框，显示提示 */
+/** 主角 + 对白卡。有余地时主角站在卡片后面探出头肩（像视觉小说），没有就用方头像 */
 function drawInfo() {
   const x = PAD, y = INFO_Y, w = W - PAD * 2, h = INFO_H;
-  panel(x + 26, y, w - 26, h, { c: 8, corners: false });
-  const hero = img('avatar_heroine') || null;
-  const ar = 27;
-  ctx.save(); ctx.shadowColor = 'rgba(30,16,8,0.4)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
-  ctx.beginPath(); ctx.arc(x + ar + 2, y + h / 2, ar + 3.5, 0, Math.PI * 2); ctx.fillStyle = metal('gold', x, y, x + ar * 2, y + h); ctx.fill();
-  ctx.restore();
-  ctx.beginPath(); ctx.arc(x + ar + 2, y + h / 2, ar, 0, Math.PI * 2); ctx.fillStyle = '#e9dfc8'; ctx.fill();
-  if (hero) {
-    ctx.save(); ctx.beginPath(); ctx.arc(x + ar + 2, y + h / 2, ar, 0, Math.PI * 2); ctx.clip();
-    ctx.drawImage(hero, x + 2, y + h / 2 - ar, ar * 2, ar * 2); ctx.restore();
-  } else text('🌸', x + ar + 2, y + h / 2, 24, '#000', 'center');
-  ctx.font = '13.5px ' + FONT;
-  const lines = ctx.measureText(game.info).width > w - ar * 2 - 26 ? 2 : 1;
-  wrap(game.info, x + ar * 2 + 14, y + h / 2 - (lines - 1) * 10, w - ar * 2 - 26, 13.5, C.cream, 20, 2);
+  const big = img('heroine');
+  const bust = BUST_ROOM > 0 && !!big;
+  if (bust) {
+    const iw = big.width, ih = big.height;
+    const show = BUST_ROOM + 10;                 // 卡片上沿以上露出的高度
+    const s = show / (ih * 0.3);                 // 露到胸口
+    const dw = iw * s, dh = ih * s;
+    const dx = x + 84 - dw * 0.51;               // 脸对准卡片左侧
+    const dy = y - show + Math.sin(clock * 1.4) * 1.2;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, y + 12); ctx.clip();
+    ctx.drawImage(big, dx, dy, dw, dh);
+    ctx.restore();
+  }
+  panel(x, y, w, h, { r: 20, fill: '#ffffff' });
+  let tx: number;
+  if (bust) tx = x + 18;
+  else {
+    const hero = img('avatar_heroine');
+    const a = h - 16;
+    ctx.save(); rr(x + 8, y + 8, a, a, 14); ctx.clip();
+    if (hero) ctx.drawImage(hero, x + 8, y + 8, a, a); else { ctx.fillStyle = J.mist; ctx.fillRect(x + 8, y + 8, a, a); text('🌸', x + 8 + a / 2, y + h / 2, 24, '#000', 'center'); }
+    ctx.restore();
+    tx = x + a + 20;
+  }
+  const tw = x + w - 16 - tx;
+  const n = Math.min(2, splitLines(game.info, tw, 15).length);
+  wrap(game.info, tx, y + h / 2 - (n - 1) * 10.5 + 0.5, tw, 15, J.ink, 21, 2);
+}
+/** 底部一排：左边小胶囊（换卡 / 看卡 / 候选池），右边深色大胶囊「结束今天」 */
+function drawBottomBar() {
+  const lw = 112, y = BTN_Y, h = BTN_H;
+  const play = game.mode === 'play';
+  if (play && game.selected >= 0) {
+    button('换一张卡', PAD, y, lw, h, () => { game.deselect(); cardModal = true; }, 'ghost', true, 15);
+  } else if (play && game.choices.length && !cardModal) {
+    button('查看今天的卡', PAD, y, lw, h, () => { cardModal = true; }, 'violet', true, 15, '看今天的卡');
+  } else {
+    const pool = game.pool;
+    const p = pressAmount(PAD, y);
+    panel(PAD, y + p * 3, lw, h - 5, { r: (h - 5) / 2, fill: '#ffffff' });
+    const cy = y + p * 3 + (h - 5) / 2;
+    if (!pool.length) text('候选池 空', PAD + lw / 2, cy, 13, '#8b9792', 'center', true);
+    else {
+      text('候选', PAD + 14, cy, 12, J.inkSoft, 'left', true);
+      const show = pool.length > 2 ? 1 : pool.length;
+      for (let k = 0; k < show; k++) icon(pool[k].type, CREATURES[pool[k].type].icon, PAD + 56 + k * 26, cy, 18, 28);
+      if (pool.length > show) text('+' + (pool.length - show), PAD + lw - 14, cy, 12, J.red, 'right', true);
+    }
+    hit(PAD, y, lw, h, () => {
+      game.info = pool.length ? '候选池（' + pool.length + '/' + POOL_MAX + '）：' + pool.map((c) => CREATURES[c.type].name).join('、') + '。明早会和场上动物一起随机上场。'
+        : '候选池是空的。格子满了以后，新来的动物会在这里排队。';
+    }, '候选池');
+  }
+  const ex = PAD + lw + 10, ew = W - PAD - ex;
+  const ready = game.canEndDay() && clock >= waitUntil;
+  const urge = ready && !game.choices.length && play;
+  if (urge) {
+    const a = 0.25 + 0.25 * Math.sin(clock * 3.2);
+    ctx.save(); ctx.shadowColor = 'rgba(47,125,107,' + a * 2 + ')'; ctx.shadowBlur = 18; rr(ex, y, ew, h - 5, (h - 5) / 2); ctx.fillStyle = J.ink; ctx.fill(); ctx.restore();
+  }
+  button('🌙 结束今天', ex, y, ew, h, endDay, game.choices.length ? 'violet' : 'gold', ready, 19, '结束今天  +' + game.previewIncome());
 }
 
 /** 每天早上弹出的选卡窗：三张大卡居中，下方刷新 / 跳过 */
@@ -761,18 +788,21 @@ function cardMetal(card: Card): Metal {
 }
 function cardTint(card: Card): string {
   if (card.kind === 'creature') { const f = CREATURES[card.type].fam; return f ? FAMILIES[f].color : '#c8b48a'; }
-  return card.kind === 'terrain' ? '#7cc9ab' : '#e0a95a';
+  return card.kind === 'terrain' ? '#3f9a80' : '#c98a2e';
 }
 function easeOutBack(t: number) { const c = 1.4; const u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; }
 function drawCardModal() {
   const n = game.choices.length;
   const since = clock - modalAt;
-  dim(0.62 * Math.min(1, since / 0.2));
+  dim(0.8 * Math.min(1, since / 0.2));
   hit(0, 0, W, BTN_Y - 4, () => { cardModal = false; }, '收起');
   const gap = 8;
   const cw = Math.floor((W - PAD * 2 - gap * (n - 1)) / n);
-  const ch = Math.min(H * 0.52, 380);
-  const cy = Math.max(SAFE_TOP + HUD_H + 56, (H - ch) / 2 - 30);
+  const artH = Math.round((cw - 16) * 1.08);
+  const need = Math.max(...game.choices.map((c) => splitLines(cardInfo(c).desc, cw - 18, 13).length));
+  const ch = Math.min(H * 0.5, Math.max(250, 42 + artH + 52 + need * 19 + 14));
+  const groupH = 50 + ch + 16 + 48 + 34;
+  const cy = SAFE_TOP + Math.max(8, (BTN_Y - SAFE_TOP - groupH) * 0.6) + 50;
   const tt = Math.min(1, since / 0.3);
   ctx.save(); ctx.globalAlpha = tt;
   ribbon(W / 2, cy - 50 + (1 - tt) * -10, 168, 36, game.picksLeft > 1 ? '还能选 ' + game.picksLeft + ' 张' : '选一张卡', 19);
@@ -792,74 +822,56 @@ function drawCardModal() {
   ctx.save(); ctx.globalAlpha = bt;
   button('🔄 刷新 🌾' + game.rerollCost, PAD, by, bw, 48, () => game.reroll(), 'violet', game.canReroll(), 15);
   button('跳过', PAD + bw + 12, by, bw, 48, () => { game.skipCards(); }, 'ghost', true, 15);
-  text('动物会自动上场；地形和道具选好后再点格子', W / 2, by + 68, 12, C.lacq, 'center');
+  if (by + 82 < INFO_Y) text('动物会自动上场；地形和道具选好后再点格子', W / 2, by + 70, 12.5, 'rgba(255,255,255,0.82)', 'center');
   ctx.restore();
 }
 /** 一张卡：金属卡框 + 漆色名牌 + 家族色画框 + 象牙说明区 */
+/** 一张卡：奶白圆角卡，顶部家族色名条，稀有度用描边颜色（铜/银/金），地形青玉、道具米黄 */
 function drawCard(card: Card, x: number, y: number, cw: number, ch: number) {
   const info = cardInfo(card);
   const m = cardMetal(card);
   const tint = cardTint(card);
   const rare = card.kind === 'creature' ? CREATURES[card.type].r : 0;
+  const rim: Record<Metal, string> = { bronze: '#d8b48c', silver: '#b9c6cf', gold: '#e8b93c', jade: '#7cc9ab', red: J.red };
   ctx.save();
-  ctx.shadowColor = rare === 3 ? 'rgba(255,200,90,0.75)' : 'rgba(30,16,8,0.45)'; ctx.shadowBlur = rare === 3 ? 18 : 12; ctx.shadowOffsetY = rare === 3 ? 0 : 5;
-  chamfer(x, y, cw, ch, 10); ctx.fillStyle = metal(m, x, y, x + cw, y + ch); ctx.fill();
+  ctx.shadowColor = rare === 3 ? 'rgba(232,185,60,0.7)' : 'rgba(31,43,39,0.25)'; ctx.shadowBlur = rare === 3 ? 22 : 14; ctx.shadowOffsetY = rare === 3 ? 0 : 6;
+  rr(x, y, cw, ch, 18); ctx.fillStyle = '#fffaf0'; ctx.fill();
   ctx.restore();
-  const b = 3.5;
-  chamfer(x + b, y + b, cw - b * 2, ch - b * 2, 8);
-  const pg = ctx.createLinearGradient(0, y, 0, y + ch);
-  pg.addColorStop(0, '#fffaf0'); pg.addColorStop(1, '#f1e4c8');
-  ctx.fillStyle = pg; ctx.fill();
-  // 画框：家族色光晕
-  const ax = x + b + 4, ay = y + 34, aw = cw - (b + 4) * 2, ah = Math.min(ch * 0.38, cw * 1.05);
-  ctx.save(); rr(ax, ay, aw, ah, 6); ctx.clip();
-  const rg = ctx.createRadialGradient(ax + aw / 2, ay + ah * 0.55, 4, ax + aw / 2, ay + ah * 0.55, aw * 0.75);
-  rg.addColorStop(0, '#fffdf6'); rg.addColorStop(0.55, tint + '55'); rg.addColorStop(1, tint + 'aa');
-  ctx.fillStyle = rg; ctx.fillRect(ax, ay, aw, ah);
-  // 淡淡的云纹
-  ctx.globalAlpha = 0.18; cloudCorner(ax + 2, ay + ah - 2, 8, -Math.PI / 2, '#fff'); cloudCorner(ax + aw - 2, ay + 2, 8, Math.PI / 2, '#fff'); ctx.globalAlpha = 1;
+  rr(x + 1.5, y + 1.5, cw - 3, ch - 3, 17); ctx.lineWidth = rare >= 2 ? 3 : 2; ctx.strokeStyle = rim[m]; ctx.stroke();
+  // 名条
+  ctx.save(); rr(x, y, cw, ch, 18); ctx.clip();
+  ctx.fillStyle = tint; ctx.fillRect(x, y, cw, 34);
   ctx.restore();
-  rr(ax + 0.5, ay + 0.5, aw - 1, ah - 1, 6); ctx.lineWidth = 1; ctx.strokeStyle = metal(m, ax, ay, ax + aw, ay + ah); ctx.stroke();
+  text(info.name, x + cw / 2, y + 18, 15, '#fff', 'center', true, SERIF);
+  // 画面
+  const ax = x + 8, ay = y + 42, aw = cw - 16, ah = Math.min(Math.round(aw * 1.08), ch * 0.42);
+  rr(ax, ay, aw, ah, 12);
+  const rg = ctx.createRadialGradient(ax + aw / 2, ay + ah * 0.55, 4, ax + aw / 2, ay + ah * 0.55, aw * 0.8);
+  rg.addColorStop(0, '#ffffff'); rg.addColorStop(1, tint + '40');
+  ctx.fillStyle = rg; ctx.fill();
   icon(cardArtKey(card), info.icon || '⬛', ax + aw / 2, ay + ah / 2 + 2, 40, Math.min(aw - 6, ah - 6));
-  // 名牌（压在卡框上沿）
-  const nh = 28;
-  chamfer(x + 8, y + 6, cw - 16, nh, 6);
-  const ng = ctx.createLinearGradient(0, y + 6, 0, y + 6 + nh);
-  ng.addColorStop(0, '#4a3328'); ng.addColorStop(1, '#1f140f');
-  ctx.fillStyle = ng; ctx.fill();
-  ctx.lineWidth = 1.2; ctx.strokeStyle = metal(m, x, y, x + cw, y + nh); ctx.stroke();
-  metalText(info.name, x + cw / 2, y + 6 + nh / 2 + 1, 15, 'center', SERIF, m === 'jade' ? 'jade' : m === 'silver' ? 'silver' : 'gold');
-  // 稀有度宝石
+  // 稀有度圆点
   if (card.kind === 'creature') {
-    const gems = rare;
-    for (let g = 0; g < gems; g++) {
-      const gx = x + cw / 2 + (g - (gems - 1) / 2) * 11;
-      diamond(gx, ay + ah + 1, 4.5, metal(m, gx - 4, ay + ah - 4, gx + 4, ay + ah + 4) as any);
-      diamond(gx, ay + ah + 1, 2.2, rare === 3 ? '#ff6b4a' : rare === 2 ? '#7fc7ff' : '#b5875a');
+    for (let g = 0; g < 3; g++) {
+      const gx = x + cw / 2 + (g - 1) * 12;
+      ctx.beginPath(); ctx.arc(gx, ay + ah + 10, 3.5, 0, Math.PI * 2); ctx.fillStyle = g < rare ? rim[m] : '#e6dfcf'; ctx.fill();
     }
   }
   // 标签
-  const ty = ay + ah + 19;
-  ctx.font = 'bold 10px ' + FONT;
+  const ty = ay + ah + 28;
+  ctx.font = 'bold 11px ' + FONT;
   const tw = Math.min(cw - 12, ctx.measureText(info.tag).width + 18);
-  chamfer(x + cw / 2 - tw / 2, ty - 8.5, tw, 17, 5);
-  ctx.fillStyle = tint + '33'; ctx.fill(); ctx.lineWidth = 0.8; ctx.strokeStyle = tint; ctx.stroke();
-  text(info.tag, x + cw / 2, ty + 0.5, 10, C.cream, 'center', true);
-  // 分隔纹
-  const dy = ty + 16;
-  ctx.strokeStyle = 'rgba(154,106,42,0.45)'; ctx.lineWidth = 0.8;
-  ctx.beginPath(); ctx.moveTo(x + 14, dy); ctx.lineTo(x + cw / 2 - 6, dy); ctx.moveTo(x + cw / 2 + 6, dy); ctx.lineTo(x + cw - 14, dy); ctx.stroke();
-  diamond(x + cw / 2, dy, 2.6, C.crimson);
-  const ry = dy + 14;
-  richWrap(info.desc, x + cw / 2, ry, cw - 20, 13, 19, Math.max(2, Math.floor((y + ch - 10 - ry) / 19) + 1));
-  // 金卡流光
+  rr(x + cw / 2 - tw / 2, ty - 10, tw, 20, 10); ctx.fillStyle = tint + '26'; ctx.fill();
+  text(info.tag, x + cw / 2, ty + 0.5, 11, J.ink, 'center', true);
+  const ry = ty + 24;
+  richWrap(info.desc, x + cw / 2, ry, cw - 18, 13, 19, Math.max(2, Math.floor((y + ch - 10 - ry) / 19) + 1));
   if (rare === 3) {
-    ctx.save(); chamfer(x + b, y + b, cw - b * 2, ch - b * 2, 8); ctx.clip();
+    ctx.save(); rr(x, y, cw, ch, 18); ctx.clip();
     const p = (clock % 2.6) / 1.2;
     if (p < 1) {
       const sx = x - cw + p * cw * 3;
       const sg = ctx.createLinearGradient(sx, y, sx + cw * 0.5, y + ch * 0.4);
-      sg.addColorStop(0, 'rgba(255,240,200,0)'); sg.addColorStop(0.5, 'rgba(255,240,200,0.45)'); sg.addColorStop(1, 'rgba(255,240,200,0)');
+      sg.addColorStop(0, 'rgba(255,240,200,0)'); sg.addColorStop(0.5, 'rgba(255,240,200,0.4)'); sg.addColorStop(1, 'rgba(255,240,200,0)');
       ctx.fillStyle = sg; ctx.fillRect(x, y, cw, ch);
     }
     ctx.restore();
@@ -867,30 +879,28 @@ function drawCard(card: Card, x: number, y: number, cw: number, ch: number) {
 }
 /** 把说明里的数字和关键词标成金色 */
 function richWrap(s: string, cx: number, y: number, maxW: number, size: number, lineH: number, maxLines: number) {
-  ctx.font = size + 'px ' + FONT;
-  const lines: string[] = [];
-  let line = '';
-  for (const ch of Array.from(s)) {
-    if (ctx.measureText(line + ch).width > maxW && line) { lines.push(line); line = ch; } else line += ch;
-  }
-  if (line) lines.push(line);
+  const lines = splitLines(s, maxW, size);
   if (lines.length > maxLines) { lines.length = maxLines; lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…'; }
   const key = /[+＋-]?\d+%?|永久|水塘|草地|花田|森林|岩洞|吃掉|守护/g;
+  // 多行时整块居中、行内左对齐，读起来不歪
+  ctx.font = size + 'px ' + FONT;
+  const blockW = Math.max(...lines.map((l) => ctx.measureText(l).width));
   lines.forEach((l, k) => {
+    ctx.font = size + 'px ' + FONT;
     const w = ctx.measureText(l).width;
-    let x = cx - w / 2;
+    let x = lines.length > 1 ? cx - blockW / 2 : cx - w / 2;
     const yy = y + k * lineH;
     let last = 0;
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     l.replace(key, (m, idx: number) => {
       const before = l.slice(last, idx);
-      ctx.font = size + 'px ' + FONT; ctx.fillStyle = C.cream; ctx.fillText(before, x, yy); x += ctx.measureText(before).width;
+      ctx.font = size + 'px ' + FONT; ctx.fillStyle = J.ink; ctx.fillText(before, x, yy); x += ctx.measureText(before).width;
       ctx.font = 'bold ' + size + 'px ' + FONT; ctx.fillStyle = /\d/.test(m) ? C.crimson : C.jade; ctx.fillText(m, x, yy); x += ctx.measureText(m).width;
       last = idx + m.length;
       return m;
     });
     const rest = l.slice(last);
-    ctx.font = size + 'px ' + FONT; ctx.fillStyle = C.cream; ctx.fillText(rest, x, yy);
+    ctx.font = size + 'px ' + FONT; ctx.fillStyle = J.ink; ctx.fillText(rest, x, yy);
   });
 }
 function pickCard(k: number) {
@@ -901,47 +911,19 @@ function pickCard(k: number) {
   if (card.kind === 'item' && ITEMS[card.type].target === 'none') { game.tapCard(k); return; }
   cardModal = false;
 }
-/** 选好卡、还没放下时，在底部显示「换一张」 */
-/** 候选池：牧场满了时等着上场的动物 */
-function drawPool() {
-  const pool = game.pool;
-  if (game.mode !== 'play' && game.mode !== 'rent') return;
-  if (!pool.length) return;
-  const x = PAD, y = INFO_Y - 46, h = 36;
-  const show = Math.min(pool.length, 5);
-  const w = 62 + show * 30 + (pool.length > show ? 26 : 0);
-  panel(x, y, w, h, { c: 6, corners: false });
-  text('候选池', x + 10, y + h / 2, 11, C.cream, 'left', true, SERIF);
-  for (let k = 0; k < show; k++) {
-    const c = pool[k];
-    icon(c.type, CREATURES[c.type].icon, x + 66 + k * 30, y + h / 2, 18, 28);
-  }
-  if (pool.length > show) text('+' + (pool.length - show), x + 66 + show * 30 + 2, y + h / 2, 11, C.crimson, 'left', true);
-  hit(x, y, w, h, () => {
-    game.info = '候选池（' + pool.length + '/' + POOL_MAX + '）：' + pool.map((c) => CREATURES[c.type].name).join('、') + '。明早会和场上动物一起随机上场。';
-  }, '候选池');
-}
 
-function drawPickBar() {
-  if (game.mode !== 'play' || !game.choices.length) return;
-  if (game.selected >= 0) {
-    button('换一张卡', W - PAD - 108, INFO_Y - 46, 108, 36, () => { game.deselect(); cardModal = true; }, 'ghost', true, 13);
-  } else if (!cardModal) {
-    button('查看今天的卡', W - PAD - 128, INFO_Y - 46, 128, 36, () => { cardModal = true; }, 'gold', true, 13);
-  }
-}
 
 function dim(alpha = 0.5) {
   const a = Math.min(0.85, alpha * 0.95);
   const g = ctx.createRadialGradient(W / 2, H * 0.45, W * 0.2, W / 2, H * 0.45, H * 0.75);
-  g.addColorStop(0, 'rgba(48,32,22,' + a * 0.85 + ')'); g.addColorStop(1, 'rgba(22,12,8,' + Math.min(0.92, a * 1.2) + ')');
+  g.addColorStop(0, 'rgba(14,32,27,' + a * 0.9 + ')'); g.addColorStop(1, 'rgba(6,16,13,' + Math.min(0.94, a * 1.22) + ')');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 }
 
 /** 收军粮：诸侯立绘 + 视觉小说式对话框 */
 function drawRent() {
-  dim(0.72);
+  dim(0.86);
   const lord = game.lord;
   const rent = game.rentOf();
   const ok = game.coins >= rent;
@@ -949,7 +931,7 @@ function drawRent() {
   const boxY = H - SAFE_BOTTOM - boxH - 14;
   // 背后的光
   const lg = ctx.createRadialGradient(W / 2, boxY - 120, 10, W / 2, boxY - 120, W * 0.8);
-  lg.addColorStop(0, 'rgba(192,58,76,0.45)'); lg.addColorStop(1, 'rgba(192,58,76,0)');
+  lg.addColorStop(0, 'rgba(194,65,42,0.32)'); lg.addColorStop(1, 'rgba(194,65,42,0)');
   ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H);
   const portrait = img(lord.art);
   const ph = Math.min(H * 0.66, boxY - SAFE_TOP + 40);
@@ -970,7 +952,7 @@ function drawRent() {
   lacquer(W - PAD - 20 - pw, by, pw, 50, 10);
   text('你的粮草', W - PAD - 20 - pw / 2, by + 14, 11, C.lacqMuted, 'center');
   metalText(String(game.coins), W - PAD - 20 - pw / 2, by + 34, 21, 'center', FONT, ok ? 'jade' : 'red');
-  metalText(ok ? '≥' : '<', W / 2, by + 25, 22, 'center', FONT, ok ? 'jade' : 'red');
+  text(ok ? '≥' : '<', W / 2, by + 25, 24, ok ? J.jade : J.red, 'center', true);
   button(ok ? '交出军粮' : '交不起……', PAD + 20, boxY + boxH - 66, W - PAD * 2 - 40, 50, () => game.payRent(), ok ? 'gold' : 'ghost', true, 18);
 }
 
@@ -979,14 +961,20 @@ let relicAt = -1;
 function drawRelic() {
   drawBackground(0.55);
   dim(0.25);
-  const top = SAFE_TOP + 4;
-  ribbon(W / 2, top + 2, 168, 38, '招募伙伴', 21);
-  shadowText(game.lord.name + '满意地走了，有人想加入你的牧场', W / 2, top + 58, 13, C.cream, 'center');
   const gap = 8;
   const cw = Math.floor((W - PAD * 2 - gap * 2) / 3);
-  const avail = H - top - 120 - SAFE_BOTTOM;
-  const ch = Math.min(avail, 500);
-  const cy = top + 72 + Math.max(0, (avail - ch) / 2);
+  const room = H - SAFE_TOP - SAFE_BOTTOM - 20;
+  const ch = Math.min(room - 130, 520);
+  const top = SAFE_TOP + 4 + Math.max(0, (room - ch - 130) * 0.42);
+  ribbon(W / 2, top + 2, 168, 38, '招募伙伴', 21);
+  {
+    const sub = game.lord.name + '满意地走了，有人想加入你的牧场';
+    ctx.font = '13px ' + FONT;
+    const sw = ctx.measureText(sub).width + 28;
+    rr(W / 2 - sw / 2, top + 48, sw, 26, 13); ctx.fillStyle = 'rgba(255,250,240,0.9)'; ctx.fill();
+    text(sub, W / 2, top + 61.5, 13, J.inkSoft, 'center');
+  }
+  const cy = top + 88;
   game.relicChoices.forEach((k, idx) => {
     const r = RELICS[k];
     const x = PAD + idx * (cw + gap);
@@ -994,30 +982,27 @@ function drawRelic() {
     const t = Math.max(0, Math.min(1, (since - idx * 0.08) / 0.4));
     if (t <= 0) return;
     ctx.save(); ctx.globalAlpha = Math.min(1, t * 2); ctx.translate(0, (1 - easeOutBack(t)) * 80);
-    panel(x, cy, cw, ch, { c: 10, corners: false, frame: 'gold', glow: 'rgba(255,200,110,' + (0.35 + 0.2 * Math.sin(clock * 2 + idx)) + ')' });
-    const ph = ch - 118;
-    ctx.save(); chamfer(x + 3, cy + 3, cw - 6, ph, 8); ctx.clip();
+    panel(x, cy, cw, ch, { r: 18, glow: 'rgba(47,125,107,' + (0.3 + 0.15 * Math.sin(clock * 2 + idx)) + ')' });
+    const ph = ch - 128;
+    ctx.save(); rr(x + 4, cy + 4, cw - 8, ph, 14); ctx.clip();
     const bg = ctx.createLinearGradient(0, cy, 0, cy + ph);
-    bg.addColorStop(0, '#e6dcc4'); bg.addColorStop(0.7, '#efd9cf'); bg.addColorStop(1, '#f6efdf');
+    bg.addColorStop(0, '#dcebe4'); bg.addColorStop(0.7, '#eef3ec'); bg.addColorStop(1, '#fffaf0');
     ctx.fillStyle = bg; ctx.fillRect(x, cy, cw, ph + 4);
     const p = img(r.art);
     if (p) drawCover(p, x + 3, cy + 6, cw - 6, ph + 20, 0);
     else text(r.icon, x + cw / 2, cy + ph / 2, 40, '#000', 'center');
     const fade = ctx.createLinearGradient(0, cy + ph * 0.7, 0, cy + ph + 3);
-    fade.addColorStop(0, 'rgba(251,246,234,0)'); fade.addColorStop(1, 'rgba(251,246,234,1)');
+    fade.addColorStop(0, 'rgba(255,250,240,0)'); fade.addColorStop(1, 'rgba(255,250,240,1)');
     ctx.fillStyle = fade; ctx.fillRect(x, cy + ph * 0.7, cw, ph * 0.3 + 4);
     ctx.restore();
-    chamfer(x + 8, cy + ph - 12, cw - 16, 28, 6);
-    const ng = ctx.createLinearGradient(0, cy + ph - 12, 0, cy + ph + 16);
-    ng.addColorStop(0, '#4a3328'); ng.addColorStop(1, '#1f140f');
-    ctx.fillStyle = ng; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = metal('gold', x, cy + ph - 12, x + cw, cy + ph + 16); ctx.stroke();
-    metalText(r.name, x + cw / 2, cy + ph + 3, 17);
-    text('「' + r.title + '」', x + cw / 2, cy + ph + 30, 11, '#9a3a2a', 'center', true, SERIF);
-    wrap(r.desc, x + cw / 2, cy + ph + 52, cw - 16, 11, C.cream, 15, 4, 'center');
+    rr(x + 10, cy + ph - 12, cw - 20, 30, 15); ctx.fillStyle = J.jade; ctx.fill();
+    text(r.name, x + cw / 2, cy + ph + 3.5, 16, '#fff', 'center', true, SERIF);
+    text('「' + r.title + '」', x + cw / 2, cy + ph + 32, 12, J.jade2, 'center', true, SERIF);
+    wrap(r.desc, x + cw / 2, cy + ph + 54, cw - 14, 12, J.ink, 17, 4, 'center');
     ctx.restore();
     hit(x, cy, cw, ch, () => game.chooseRelic(k));
   });
-  shadowText('点卡片招募', W / 2, cy + ch + 24, 13, C.gold, 'center', true, SERIF);
+  shadowText('点一张卡，她就加入你的牧场', W / 2, cy + ch + 24, 13, J.jade2, 'center', true);
 }
 
 function drawEnd(win: boolean) {
@@ -1047,7 +1032,7 @@ function drawEnd(win: boolean) {
   if (game.star) {
     // 最强一只：方便截图炫耀
     const st = game.star;
-    fillRR(40, sy - 6, W - 80, 40, 8, 'rgba(184,67,47,0.08)');
+    fillRR(40, sy - 6, W - 80, 40, 12, 'rgba(47,125,107,0.10)');
     icon(st.type, CREATURES[st.type].icon, 66, sy + 14, 22, 36);
     text('最强一只', 92, sy + 5, 11, C.muted, 'left');
     text(CREATURES[st.type].name + ' · 一晚产出 ' + st.v, 92, sy + 23, 15, C.crimson, 'left', true, SERIF);
@@ -1082,14 +1067,19 @@ function drawTitle() {
   fade.addColorStop(0, 'rgba(246,239,223,0)'); fade.addColorStop(0.45, 'rgba(246,239,223,0.82)'); fade.addColorStop(1, 'rgba(240,231,210,0.96)');
   ctx.fillStyle = fade; ctx.fillRect(0, 0, W, H);
   const hero = img('heroine');
-  const ph = H * 0.56;
+  const run = savedRun();
+  const bw = Math.min(260, W - 80);
+  const by = H - SAFE_BOTTOM - (run ? 106 : 54) - Math.max(36, H * 0.07);
+  const ty = by - (game.best ? 96 : 80);
+  const ph = Math.min(H * 0.7, ty - 24 - SAFE_TOP);
   if (hero) {
     ctx.save(); ctx.shadowColor = 'rgba(120,80,50,0.25)'; ctx.shadowBlur = 18;
     drawContain(hero, W / 2, SAFE_TOP + ph / 2 - 6, W * 1.05, ph, true);
     ctx.restore();
   } else text('🌸', W / 2, SAFE_TOP + ph / 2, 72, '#000', 'center');
-  const ty = SAFE_TOP + ph + 22;
-  metalText(GAME_TITLE, W / 2 - 12, ty, 46, 'center', SERIF);
+  ctx.save(); ctx.shadowColor = 'rgba(255,250,240,0.95)'; ctx.shadowBlur = 10;
+  text(GAME_TITLE, W / 2 - 12, ty, 46, J.jade2, 'center', true, SERIF);
+  ctx.restore();
   // 朱红印章
   ctx.font = 'bold 46px ' + SERIF;
   const sx = W / 2 - 12 + ctx.measureText(GAME_TITLE).width / 2 + 8, sy = ty - 18;
@@ -1099,11 +1089,8 @@ function drawTitle() {
   text('牧', 0, -6, 12, '#fff2e6', 'center', true, SERIF); text('场', 0, 8, 12, '#fff2e6', 'center', true, SERIF);
   ctx.restore();
   ornamentLine(W / 2, ty + 34, W * 0.42, 6);
-  shadowText('乱世之中，和三国美少女们一起经营牧场', W / 2, ty + 54, 13, C.cream, 'center', false, SERIF);
-  if (game.best) text('最好成绩 · 撑过 ' + game.best + ' 周', W / 2, ty + 76, 11, C.gold, 'center');
-  const run = savedRun();
-  const bw = Math.min(260, W - 80);
-  const by = Math.min(H - SAFE_BOTTOM - (run ? 124 : 72), ty + 96);
+  shadowText('乱世之中，和三国美少女们一起经营牧场', W / 2, ty + 54, 13, J.inkSoft, 'center', false, SERIF);
+  if (game.best) text('最好成绩 · 撑过 ' + game.best + ' 周', W / 2, ty + 76, 12, J.jade, 'center', true);
   if (run) {
     button('继续上局', W / 2 - bw / 2, by, bw, 52, () => { if (!game.load(run)) game.newGame(); }, 'gold', true, 19);
     button('重新开始', W / 2 - bw / 2, by + 62, bw, 44, () => game.newGame(), 'ghost', true, 15);
@@ -1113,9 +1100,10 @@ function drawTitle() {
   // 玩法说明收进右上角的小按钮
   muteButton(W - PAD - 16, SAFE_TOP + 16);
   const hx = PAD + 16, hy = SAFE_TOP + 16;
-  ctx.beginPath(); ctx.arc(hx, hy, 15, 0, Math.PI * 2); ctx.fillStyle = metal('gold', hx - 15, hy - 15, hx + 15, hy + 15); ctx.fill();
-  ctx.beginPath(); ctx.arc(hx, hy, 13, 0, Math.PI * 2); ctx.fillStyle = '#2e1f18'; ctx.fill();
-  metalText('?', hx, hy + 1, 16, 'center', FONT);
+  ctx.save(); ctx.shadowColor = 'rgba(31,43,39,0.18)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+  ctx.beginPath(); ctx.arc(hx, hy, 14, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.restore();
+  text('?', hx, hy + 1, 16, J.jade2, 'center', true);
   hit(hx - 18, hy - 18, 36, 36, () => { showHelp = !showHelp; }, '玩法');
   if (showHelp) drawHelp();
 }
@@ -1171,13 +1159,6 @@ function drawFloats(dt: number) {
 // ---------- 主循环 ----------
 let lastT = 0;
 let modalShown = false;
-/** 主按钮呼吸光：提示该点它了 */
-function breathe(x: number, y: number, w: number, h: number) {
-  const a = 0.35 + 0.35 * Math.sin(clock * 3.2);
-  ctx.save(); ctx.shadowColor = 'rgba(255,170,90,' + a + ')'; ctx.shadowBlur = 16;
-  chamfer(x, y, w, h - 5, 10); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,210,140,' + a + ')'; ctx.stroke();
-  ctx.restore();
-}
 /** 点击处的金色涟漪 */
 let ripples: { x: number; y: number; t: number }[] = [];
 function drawRipples() {
@@ -1206,11 +1187,7 @@ function frame(ts?: number) {
     drawHUD();
     drawBoard();
     drawInfo();
-    drawPickBar();
-    drawPool();
-    muteButton(PAD + 18, BTN_Y + BTN_H / 2);
-    button('🌙 结束今天', PAD + 42, BTN_Y, W - PAD * 2 - 42, BTN_H, endDay, game.choices.length ? 'violet' : 'gold', game.canEndDay() && clock >= waitUntil, 18);
-    if (!game.choices.length && game.canEndDay() && clock >= waitUntil && game.mode === 'play') breathe(PAD + 42, BTN_Y, W - PAD * 2 - 42, BTN_H);
+    drawBottomBar();
     const showModal = game.mode === 'play' && cardModal && game.choices.length > 0 && game.selected < 0 && clock >= waitUntil + 0.7;
     if (showModal && !modalShown) modalAt = clock;
     modalShown = showModal;
